@@ -753,7 +753,8 @@ async def sticker_reply(event: Event, args: str, client, overide=False):
 
 def _strip_tracker_params(url: str) -> str:
     """Remove additional tracking parameters that clean_url may miss."""
-    from urllib.parse import urlsplit, urlunsplit, unquote_plus
+    from urllib.parse import unquote_plus, urlsplit, urlunsplit
+
     TRACKER_PARAMS = {
         "ref",
         "trk",
@@ -785,7 +786,9 @@ def _strip_tracker_params(url: str) -> str:
             continue
         kept.append(pair)
     new_query = "&".join(kept)
-    return urlunsplit((parts.scheme, parts.netloc, parts.path, new_query, parts.fragment))
+    return urlunsplit(
+        (parts.scheme, parts.netloc, parts.path, new_query, parts.fragment)
+    )
 
 
 async def sanitize_url(event: Event, args: str, client):
