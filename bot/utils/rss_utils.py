@@ -113,7 +113,7 @@ async def _fetch_feed(title: str, link: str, retried=False):
         return None
 
     if status >= 400:
-        _log_.error("Feed '{title}' returned {status} - {link}")
+        _log_.error(f"Feed '{title}' returned {status} - {link}")
         return None
 
     _reset_backoff(title)

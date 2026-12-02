@@ -751,6 +751,43 @@ async def sticker_reply(event: Event, args: str, client, overide=False):
         await event.react("❌")
 
 
+def _strip_tracker_params(url: str) -> str:
+    """Remove additional tracking parameters that clean_url may miss."""
+    from urllib.parse import urlsplit, urlunsplit, unquote_plus
+    TRACKER_PARAMS = {
+        "ref",
+        "trk",
+        "aff_fcid",
+        "aff_fsk",
+        "aff_platform",
+        "aff_short_key",
+        "aff_trace_key",
+        "yclid",
+        "si",
+        "feature",
+        "gclid",
+        "fbclid",
+    }
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return url
+    query = parts.query
+    if not query:
+        return url
+    kept = []
+    for pair in query.split("&"):
+        if not pair:
+            continue
+        raw_key = pair.split("=", 1)[0]
+        key = unquote_plus(raw_key)
+        if key in TRACKER_PARAMS:
+            continue
+        kept.append(pair)
+    new_query = "&".join(kept)
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, new_query, parts.fragment))
+
+
 async def sanitize_url(event: Event, args: str, client):
     """
     Remove tracking parameters from all links in a replied message
@@ -782,7 +819,8 @@ async def sanitize_url(event: Event, args: str, client):
             new_msg = msg
             sanitized_links = []
             for url in urls:
-                sanitized_links.append(clean_url(url))
+                cleaned = clean_url(url)
+                sanitized_links.append(_strip_tracker_params(cleaned))
             for a, b in zip(urls, sanitized_links):
                 new_msg = new_msg.replace(a, b)
             return await clean_reply(event, replied, "reply", new_msg)
@@ -791,7 +829,7 @@ async def sanitize_url(event: Event, args: str, client):
             return await event.reply("*No link found in your message to sanitize*")
         msg = "*Sanitized link(s):*"
         for url in urls:
-            msg += f"\n\n{clean_url(url)}"
+            msg += f"\n\n{_strip_tracker_params(clean_url(url))}"
         return await clean_reply(event, replied, "reply", msg)
     except Exception:
         await logger(Exception)
