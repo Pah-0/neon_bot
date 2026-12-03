@@ -53,6 +53,7 @@ from .workers.handlers.manage import (
     nsfw_block,
     pause_handler,
     reddit_handler,
+    restart_handler,
     rss_handler,
     setname,
     sudoers,

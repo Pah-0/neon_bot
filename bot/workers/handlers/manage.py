@@ -6,7 +6,7 @@ from inspect import getdoc
 
 from feedparser import parse as feedparse
 
-from bot import bot, jid, rss_dict_lock
+from bot import bot, conf, jid, rss_dict_lock
 from bot.utils.bot_utils import list_to_str, set_name, split_text
 from bot.utils.db_utils import save2db2
 from bot.utils.events import Event
