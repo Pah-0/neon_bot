@@ -10,7 +10,7 @@ from bot.config import bot, conf
 from bot.workers.auto.schedule import addjob, scheduler
 
 from .db_utils import save2db2
-from .msg_utils import parse_and_send_rss
+from .msg_utils import parse_and_send_reddit
 
 _log_ = logging.getLogger(__name__)
 
@@ -253,7 +253,7 @@ async def _send_with_retry(feed_: dict, data: dict, title: str):
             if media_type == "video":
                 await _send_video_post(feed_, data)
             else:
-                await parse_and_send_rss(feed_, data["chat"])
+                await parse_and_send_reddit(feed_, data["chat"])
             return
         except Exception as e:
             _log_.error(

@@ -234,8 +234,6 @@ async def parse_and_send_rss(data: dict, chat_ids: list = None):
         url = data.get("link")
         # auth_text = f" by {author}" if author else str()
         caption = f"*{title}*"
-        if author:
-            caption += f"\n> submitted by /u/{author}"
         if not content:
             caption += f"\n\n*Feed Link:* {url}\n"
         caption += f"\n> {summary.strip()}" if summary else ""
@@ -267,6 +265,50 @@ async def parse_and_send_rss(data: dict, chat_ids: list = None):
                 else (str(top_chat[0]), "s.whatsapp.net")
             )
             func = send_rss(caption, chat, pics, server, data["pin"])
+            func_list.append(func)
+        await asyncio.gather(*func_list)
+    except Exception:
+        await logger(Exception)
+
+
+async def parse_and_send_reddit(data: dict, chat_ids: list = None):
+    """Send Reddit posts without Telegraph. Includes author quote line."""
+    try:
+        author = data.get("author")
+        chats = chat_ids or conf.RSS_CHAT.split()
+        pics = data.get("pic", []) or []
+        content = data.get("content")
+        summary = sanitize_text(data.get("summary"))
+        title = data.get("title")
+        url = data.get("link")
+        pin = data.get("pin", False)
+
+        caption = f"*{title}*"
+        if author:
+            caption += f"\n> submitted by /u/{author}"
+        if not content:
+            caption += f"\n\n*Feed Link:* {url}\n"
+        caption += f"\n> {summary.strip()}" if summary else ""
+        if content:
+            caption += f"\n\n{content[:4000]}"
+            caption += f"\n\n*Feed Link:* {url}"
+
+        expanded_chat = []
+        for chat in chats:
+            (
+                expanded_chat.append(chat)
+                if chat
+                else expanded_chat.extend(conf.RSS_CHAT.split())
+            )
+        func_list = []
+        for chat in expanded_chat:
+            top_chat = chat.split(":")
+            chat, server = (
+                map(str, top_chat)
+                if len(top_chat) > 1
+                else (str(top_chat[0]), "s.whatsapp.net")
+            )
+            func = send_rss(caption, chat, pics, server, pin)
             func_list.append(func)
         await asyncio.gather(*func_list)
     except Exception:
