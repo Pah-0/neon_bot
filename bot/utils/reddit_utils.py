@@ -87,14 +87,16 @@ async def _fetch_subreddit_posts(subreddit: str, limit: int = 5):
                         _log_.info(f"Reddit feed '{subreddit}' rate limited (429)")
                         await _backoff_sleep(subreddit)
                         return None
+                    if resp.status == 422:
+                        _log_.info(f"Reddit feed '{subreddit}' throttled (422)")
+                        await _backoff_sleep(subreddit)
+                        return None
                     if resp.status >= 500:
-                        _log_.info(f"Reddit feed '{subreddit}' returned {
-                                resp.status}")
+                        _log_.info(f"Reddit feed '{subreddit}' returned {resp.status}")
                         await _backoff_sleep(subreddit)
                         return None
                     if resp.status >= 400:
-                        _log_.error(f"Reddit feed '{subreddit}' returned {
-                                resp.status}")
+                        _log_.error(f"Reddit feed '{subreddit}' returned {resp.status}")
                         return None
                     data = await resp.json()
         except Exception as e:
@@ -178,12 +180,7 @@ async def process_reddit_feed(title: str, data: dict):
                     if data["last_feed"] == url or data["last_title"] == item_title:
                         break
                 except IndexError:
-                    _log_.info(
-                        f"Reached Max index no. {feed_count} for this feed: {title}. Maybe you need to use less RSS_DELAY to not miss some torrents"
-                    )
-                    if not data.get("allow_rss_spam"):
-                        _log_.info("Due to spam prevention, RSS feed has been reset.")
-                        feed_list = []
+                    _log_.info(f"Processed {feed_count} posts for feed: {title}")
                     break
 
                 parse = True
