@@ -67,9 +67,9 @@ async def _backoff_sleep(title: str, delay: float | None = None):
     if delay is None:
         delay = min(BASE_BACKOFF * (2 ** (state["count"] - 1)), MAX_BACKOFF)
         delay += uniform(0, delay * 0.1)
-    _log_.info(
-        f"Reddit feed '{title}' backing off {delay:.1f}s (attempt {state['count']})"
-    )
+    _log_.info(f"Reddit feed '{title}' backing off {
+            delay:.1f}s (attempt {
+            state['count']})")
     await asyncio.sleep(delay)
 
 
@@ -98,11 +98,13 @@ async def _fetch_subreddit_posts(subreddit: str, limit: int = 5):
                         await _backoff_sleep(subreddit)
                         return None
                     if resp.status >= 500:
-                        _log_.info(f"Reddit feed '{subreddit}' returned {resp.status}")
+                        _log_.info(f"Reddit feed '{subreddit}' returned {
+                                resp.status}")
                         await _backoff_sleep(subreddit)
                         return None
                     if resp.status >= 400:
-                        _log_.error(f"Reddit feed '{subreddit}' returned {resp.status}")
+                        _log_.error(f"Reddit feed '{subreddit}' returned {
+                                resp.status}")
                         return None
                     data = await resp.json()
         except Exception as e:
@@ -342,7 +344,8 @@ def get_pic_url(post: dict) -> tuple[list | None, str | None]:
             video_url = dash
         elif hls:
             video_url = hls
-        # Fallback: the URL itself points to v.redd.it (is_video=false but v.redd.it domain)
+        # Fallback: the URL itself points to v.redd.it (is_video=false but
+        # v.redd.it domain)
         if not video_url:
             vm = VIDEO_RE.search(url)
             if vm:
