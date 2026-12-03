@@ -2,7 +2,6 @@ import asyncio
 import logging
 import time
 from random import shuffle, uniform
-from urllib.parse import urlparse
 
 import aiohttp
 
@@ -45,7 +44,14 @@ def _is_transient_error(exc: Exception | None) -> bool:
     if exc is None:
         return False
     return isinstance(
-        exc, (OSError, TimeoutError, ConnectionError, asyncio.TimeoutError, aiohttp.ClientError)
+        exc,
+        (
+            OSError,
+            TimeoutError,
+            ConnectionError,
+            asyncio.TimeoutError,
+            aiohttp.ClientError,
+        ),
     )
 
 
@@ -55,7 +61,9 @@ async def _backoff_sleep(title: str, delay: float | None = None):
     if delay is None:
         delay = min(BASE_BACKOFF * (2 ** (state["count"] - 1)), MAX_BACKOFF)
         delay += uniform(0, delay * 0.1)
-    _log_.info(f"Reddit feed '{title}' backing off {delay:.1f}s (attempt {state['count']})")
+    _log_.info(f"Reddit feed '{title}' backing off {
+            delay:.1f}s (attempt {
+            state['count']})")
     await asyncio.sleep(delay)
 
 
@@ -80,11 +88,13 @@ async def _fetch_subreddit_posts(subreddit: str, limit: int = 5):
                         await _backoff_sleep(subreddit)
                         return None
                     if resp.status >= 500:
-                        _log_.info(f"Reddit feed '{subreddit}' returned {resp.status}")
+                        _log_.info(f"Reddit feed '{subreddit}' returned {
+                                resp.status}")
                         await _backoff_sleep(subreddit)
                         return None
                     if resp.status >= 400:
-                        _log_.error(f"Reddit feed '{subreddit}' returned {resp.status}")
+                        _log_.error(f"Reddit feed '{subreddit}' returned {
+                                resp.status}")
                         return None
                     data = await resp.json()
         except Exception as e:
@@ -124,7 +134,9 @@ async def reddit_monitor():
 
     for (title, data), result in zip(active_items, results):
         if isinstance(result, Exception):
-            _log_.error(f"{result} - Feed Name: {title} - Feed Link: {data['subreddit']}")
+            _log_.error(
+                f"{result} - Feed Name: {title} - Feed Link: {data['subreddit']}"
+            )
 
     if not bot.rss_ran_once:
         bot.rss_ran_once = True
@@ -159,7 +171,7 @@ async def process_reddit_feed(title: str, data: dict):
                     item_title = post["title"]
                     author = post.get("author")
                     url = f"https://reddit.com{post['permalink']}"
-                    pic = get_pic_url(post)
+                    get_pic_url(post)
                     content = post.get("selftext", "")
                     summary = content[:500] if content else ""
 
@@ -226,7 +238,9 @@ async def process_reddit_feed(title: str, data: dict):
             if _is_transient_error(e):
                 await _backoff_sleep(title)
             else:
-                _log_.error(f"{e} - Feed Name: {title} - Feed Link: {data['subreddit']}")
+                _log_.error(
+                    f"{e} - Feed Name: {title} - Feed Link: {data['subreddit']}"
+                )
 
 
 async def _send_with_retry(feed_: dict, data: dict, title: str):
@@ -247,10 +261,10 @@ async def _send_with_retry(feed_: dict, data: dict, title: str):
 
 async def _send_video_post(feed_: dict, data: dict):
     """Send a video post directly with body text as caption, no telegraph."""
-    from bot import bot
-    from bot import jid
-    from bot.utils.msg_utils import sanitize_text
     import asyncio
+
+    from bot import bot, jid
+    from bot.utils.msg_utils import sanitize_text
 
     video_url = feed_.get("video_url")
     title = feed_.get("title", "")
@@ -260,7 +274,7 @@ async def _send_video_post(feed_: dict, data: dict):
     author = feed_.get("author", "")
     link = feed_.get("link", "")
     chats = data.get("chat") or []
-    pin = feed_.get("pin", False)
+    feed_.get("pin", False)
 
     caption = f"*{title}*"
     if author:
@@ -323,7 +337,9 @@ def get_pic_url(post: dict) -> tuple[list | None, str | None]:
 
     # If not a video, collect image URLs as before
     if not is_video and "v.redd.it" not in domain:
-        if url and any(url.endswith(ext) for ext in (".jpg", ".jpeg", ".png", ".gif", ".webp")):
+        if url and any(
+            url.endswith(ext) for ext in (".jpg", ".jpeg", ".png", ".gif", ".webp")
+        ):
             pics.append(url)
         preview = post.get("preview", {})
         images = preview.get("images", [])

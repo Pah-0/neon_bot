@@ -6,7 +6,7 @@ from inspect import getdoc
 
 from feedparser import parse as feedparse
 
-from bot import bot, jid, rss_dict_lock, reddit_dict_lock
+from bot import bot, jid, rss_dict_lock
 from bot.utils.bot_utils import list_to_str, set_name, split_text
 from bot.utils.db_utils import save2db2
 from bot.utils.events import Event
@@ -26,8 +26,8 @@ from bot.utils.msg_utils import (
     user_is_sudoer,
 )
 from bot.utils.os_utils import PR_STATE_FILE, re_x, restart_already_handled, updater
-from bot.utils.rss_utils import schedule_rss, scheduler
 from bot.utils.reddit_utils import schedule_reddit
+from bot.utils.rss_utils import schedule_rss, scheduler
 from bot.utils.runtime import shutdown_services
 from bot.utils.user_utils import target_user
 
@@ -482,9 +482,7 @@ async def reddit_sub(event, args, client):
     if arg.chat:
         _default = False
         for chat_ in arg.chat.split():
-            chat_ = (
-                f"{event.chat.id}:{event.chat.server}" if chat_ == "." else chat_
-            )
+            chat_ = f"{event.chat.id}:{event.chat.server}" if chat_ == "." else chat_
             if chat_.casefold() != "default":
                 chat.append(chat_)
             else:
