@@ -328,14 +328,19 @@ async def send_after_delay(key: tuple):
     groups = ", ".join(f"*{n}*" for n in _pending.pop(key, []))
     if action == "join":
         line = f"➕ @{user} joined {groups}" + (f" ({detail})" if detail else "")
+    elif action == "remove":
+        line = f"🚫 @{detail} removed @{user} from {groups}"
     else:
-        line = (
-            f"{'➖' if action == 'leave' else '⛔'} @{user} {action}ed from {groups}"
-            + (f" ({detail})" if detail else "")
+        line = f"➖ @{user} left {groups}"
+    chat, _, server = log_chat.partition(":")
+    try:
+        await bot.client.send_message(
+            jid.build_jid(chat, server),
+            line,
+            mentions_are_lids=True,
         )
-    await bot.client.send_message(
-        jid.build_jid(log_chat, "g.us"), line, mentions=[user]
-    )
+    except Exception:
+        await logger(Exception)
 
 
 async def keep_out_banned(gc_msg) -> set:
@@ -385,38 +390,18 @@ CAPTCHA_TRIES = 3
 captchas: dict[str, dict[str, dict]] = {}
 
 
-async def make_captcha() -> tuple[bytes, str]:
-    """Generates a captcha image and code"""
+def make_captcha() -> tuple[bytes, str]:
+    """(PNG of a code, the code)"""
     import io
 
-    from PIL import Image, ImageDraw, ImageFilter, ImageFont
+    from multicolorcaptcha import CaptchaGenerator
 
-    code = "".join(str(i) for i in __import__("random").randint(1000, 9999))
-    image = Image.new("RGB", (200, 80), (255, 255, 255))
-    draw = ImageDraw.Draw(image)
-    try:
-        font = ImageFont.truetype(
-            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 40
-        )
-    except Exception:
-        font = ImageFont.load_default()
-    draw.text((20, 15), code, font=font, fill=(0, 0, 0))
-    # Add noise
-    for _ in range(100):
-        x = __import__("random").randint(0, 200)
-        y = __import__("random").randint(0, 80)
-        draw.point(
-            (x, y),
-            fill=(
-                __import__("random").randint(0, 255),
-                __import__("random").randint(0, 255),
-                __import__("random").randint(0, 255),
-            ),
-        )
-    image = image.filter(ImageFilter.GaussianBlur(1))
+    result = CaptchaGenerator(2).gen_captcha_image(difficult_level=2)
+    image = result["image"] if isinstance(result, dict) else result.image
+    code = result["characters"] if isinstance(result, dict) else result.characters
     out = io.BytesIO()
     image.save(out, format="png")
-    return out.getvalue(), code
+    return out.getvalue(), str(code)
 
 
 async def start_captchas(gc_msg, skip: set):
@@ -436,7 +421,7 @@ async def start_captchas(gc_msg, skip: set):
         if joined.User in skip:
             continue
         try:
-            png, code = await make_captcha()
+            png, code = await asyncio.to_thread(make_captcha)
             sent = await bot.client.send_image(
                 gc_msg.JID,
                 png,
@@ -473,9 +458,9 @@ async def finish_captcha(chat_jid, pending: dict, kick: bool, note: str):
     joined = pending["jid"]
     if kick:
         try:
-            await bot.client.update_group_participants(
-                chat_jid, [joined.JID], ParticipantChange.REMOVE
-            )
+            info = await bot.client.get_group_info(chat_jid)
+            if member := find_member(joined.User, info.Participants):
+                await remove(bot.client, chat_jid, [member])
         except Exception:
             await logger(Exception)
     await bot.client.send_message(
