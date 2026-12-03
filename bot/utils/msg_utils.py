@@ -287,11 +287,11 @@ async def parse_and_send_reddit(data: dict, chat_ids: list = None):
         if author:
             caption += f"\n> submitted by /u/{author}"
         if not content:
-            caption += f"\n\n*Feed Link:* {url}\n"
+            caption += f"\n\n*Link:* {url}\n"
         caption += f"\n> {summary.strip()}" if summary else ""
         if content:
             caption += f"\n\n{content[:4000]}"
-            caption += f"\n\n*Feed Link:* {url}"
+            caption += f"\n\n*Link:* {url}"
 
         expanded_chat = []
         for chat in chats:
