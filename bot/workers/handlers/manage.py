@@ -429,7 +429,7 @@ async def reddit_handler(event, args, client):
             event, reddit_rem, client, True, default_args=args, use_default_args=True
         )
     elif arg.l:
-        await event_handler(event, reddit_list, client, True, default_args=args)
+        await event_handler(event, reddit_list, client, default_args=args)
     elif arg.s:
         await event_handler(event, reddit_sub, client, True, default_args=args)
     elif arg.e:
