@@ -553,9 +553,27 @@ async def reddit_list(event, args, client):
             "*No subscriptions!*",
         )
     list_feed = ""
-    for title, data in bot.reddit_dict.items():
-        list_feed += f"*{title}*: {data['subreddit']}\n"
-    return await event.reply(list_feed)
+
+    def parse_filter(ftr: str):
+        if not ftr:
+            return None
+        return ", ".join(["(" + ", ".join(map(str, sublist)) + ")" for sublist in ftr])
+
+    async with rss_dict_lock:
+        pre_event = event
+        for i, (title, data) in zip(itertools.count(1), list(bot.reddit_dict.items())):
+            list_feed += f"\n\n{i}. *Title:* {title}\n*Subreddit:* {data['subreddit']}\n"
+            list_feed += f"*Chat:* {list_to_str(data['chat']) or 'Default'}\n"
+            list_feed += f"*Include filter:* {parse_filter(data['inf'])}\n"
+            list_feed += f"*Exclude filter:* {parse_filter(data['exf'])}\n"
+            list_feed += f"*Pin Messages:* {data.get('pin_messages', False)}\n"
+            list_feed += f"*Paused:* {data['paused']}"
+
+    lmsg = split_text(list_feed.strip("\n"), "\n\n", True)
+    for i, msg in zip(itertools.count(1), lmsg):
+        msg = f"*Your subscriptions* #{i}" + msg
+        pre_event = await pre_event.reply(msg, quote=True)
+        await asyncio.sleep(5)
 
 
 async def reddit_editor(event, args, client):
