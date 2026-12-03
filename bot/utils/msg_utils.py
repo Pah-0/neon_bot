@@ -342,7 +342,7 @@ async def send_rss(caption: str, chat: str, pics, server: str, pin: bool = False
                 except Exception:
                     pass
             remaining_pics = pics[1:]
-            if remaining_pics == 1:
+            if len(remaining_pics) == 1:
                 img = remaining_pics[0]
                 reply_media = msg.reply_photo
                 if img.endswith(".gif"):
