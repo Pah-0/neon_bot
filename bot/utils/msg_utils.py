@@ -1,5 +1,6 @@
 import argparse
 import asyncio
+import html
 import logging
 import re
 import traceback
@@ -277,8 +278,8 @@ async def parse_and_send_reddit(data: dict, chat_ids: list = None):
         author = data.get("author")
         chats = chat_ids or conf.RSS_CHAT.split()
         pics = data.get("pic", []) or []
-        content = data.get("content")
-        title = data.get("title")
+        content = format_reddit_text(data.get("content", ""))
+        title = format_reddit_text(data.get("title", ""))
         url = data.get("link")
         pin = data.get("pin", False)
 
@@ -287,7 +288,7 @@ async def parse_and_send_reddit(data: dict, chat_ids: list = None):
             caption += f"\n> submitted by /u/{author}"
         caption += "\n\n"
         if content:
-            caption += f"{content[:4000]}"
+            caption += content[:4000]
             caption += f"\n\n*Link:* {url}"
         else:
             caption += f"*Link:* {url}"
@@ -312,6 +313,14 @@ async def parse_and_send_reddit(data: dict, chat_ids: list = None):
         await asyncio.gather(*func_list)
     except Exception:
         await logger(Exception)
+
+
+def format_reddit_text(text: str) -> str:
+    """Convert common Reddit Markdown escapes/formatting to WhatsApp text."""
+    text = html.unescape(text or "")
+    text = re.sub(r"\\([\\`*_{}\[\]()#+.!|>~-])", r"\1", text)
+    text = re.sub(r"\*\*(.+?)\*\*", r"*\1*", text, flags=re.DOTALL)
+    return re.sub(r"\[([^\]]+)\]\((https?://[^)]+)\)", r"\1 (\2)", text)
 
 
 async def send_rss(caption: str, chat: str, pics, server: str, pin: bool = False):

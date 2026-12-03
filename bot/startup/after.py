@@ -18,6 +18,7 @@ from bot.utils.rss_utils import scheduler
 from bot.utils.runtime import shutdown_services
 from bot.workers.auto.reminder import reschedule_all
 from bot.workers.auto.reminder import scheduler as reminder_scheduler
+from bot.workers.auto.schedule import reddit_scheduler
 
 
 async def short_sha():
@@ -174,6 +175,7 @@ async def on_startup():
             await asyncio.sleep(1)
         await update_owner_lid()
         scheduler.start()
+        reddit_scheduler.start()
         scheduler2.start()
         reminder_scheduler.start()
         asyncio.create_task(reschedule_all())

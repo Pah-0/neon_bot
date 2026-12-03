@@ -12,7 +12,7 @@ import aiohttp
 
 from bot import reddit_dict_lock
 from bot.config import bot, conf
-from bot.workers.auto.schedule import addjob, scheduler
+from bot.workers.auto.schedule import addjob, reddit_scheduler
 
 from .db_utils import save2db2
 from .msg_utils import parse_and_send_reddit
@@ -224,20 +224,25 @@ async def _fetch_subreddit_posts(
 
 
 async def reddit_monitor():
-    if not conf.RSS_CHAT:
-        _log_.info("RSS_CHAT not set! Shutting down reddit scheduler...")
-        scheduler.shutdown(wait=False)
-        return
     if len(bot.reddit_dict) == 0:
-        scheduler.pause()
+        reddit_scheduler.pause()
         return
 
     items = list(bot.reddit_dict.items())
     active_items = [(title, data) for title, data in items if not data["paused"]]
 
     if not active_items:
-        scheduler.pause()
+        reddit_scheduler.pause()
         _log_.info("No active reddit feed\nReddit Monitor has been paused!")
+        return
+    if not conf.RSS_CHAT and not any(
+        chat
+        for _, data in active_items
+        for chat in data.get("chat", [])
+        if chat
+    ):
+        reddit_scheduler.pause()
+        _log_.info("No Reddit destination configured; monitor paused.")
         return
 
     shuffle(active_items)
@@ -253,8 +258,8 @@ async def reddit_monitor():
                 f"{result} - Feed Name: {title} - Feed Link: {data['subreddit']}"
             )
 
-    if not bot.rss_ran_once:
-        bot.rss_ran_once = True
+    if not bot.reddit_ran_once:
+        bot.reddit_ran_once = True
 
 
 async def process_reddit_feed(title: str, data: dict):
@@ -281,7 +286,7 @@ async def process_reddit_feed(title: str, data: dict):
             ):
                 return
 
-            if not bot.rss_ran_once:
+            if not bot.reddit_ran_once:
                 data["allow_rss_spam"] = True
 
             feed_count = 0
@@ -384,13 +389,13 @@ async def _send_with_retry(feed_: dict, data: dict, title: str):
 async def _send_video_post(feed_: dict, data: dict):
     """Send a video post directly with body text as caption, no telegraph."""
     from bot import bot, jid
-    from bot.utils.msg_utils import sanitize_text
+    from bot.utils.msg_utils import format_reddit_text
 
     video_url = feed_.get("video_url")
-    title = feed_.get("title", "")
+    title = format_reddit_text(feed_.get("title", ""))
     body = feed_.get("content", "") or feed_.get("summary", "")
     if body:
-        body = sanitize_text(body)[:1000]
+        body = format_reddit_text(body)[:1000]
     link = feed_.get("link", "")
     chats = data.get("chat") or []
     feed_.get("pin", False)
@@ -516,7 +521,13 @@ def get_pic_url(post: dict) -> tuple[list | None, str | None]:
 
 
 def schedule_reddit():
-    addjob(conf.RSS_DELAY, reddit_monitor)
+    addjob(
+        300,
+        reddit_monitor,
+        id="reddit",
+        name="Reddit",
+        target_scheduler=reddit_scheduler,
+    )
 
 
 schedule_reddit()

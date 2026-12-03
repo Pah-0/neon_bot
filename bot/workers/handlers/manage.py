@@ -6,7 +6,7 @@ from inspect import getdoc
 
 from feedparser import parse as feedparse
 
-from bot import bot, conf, jid, rss_dict_lock
+from bot import bot, conf, jid, reddit_dict_lock, rss_dict_lock
 from bot.utils.bot_utils import list_to_str, set_name, split_text
 from bot.utils.db_utils import save2db2
 from bot.utils.events import Event
@@ -30,6 +30,7 @@ from bot.utils.reddit_utils import schedule_reddit
 from bot.utils.rss_utils import schedule_rss, scheduler
 from bot.utils.runtime import shutdown_services
 from bot.utils.user_utils import target_user
+from bot.workers.auto.schedule import reddit_scheduler
 
 
 async def restart_handler(event, args, client):
@@ -581,7 +582,7 @@ async def reddit_list(event, args, client):
             return None
         return ", ".join(["(" + ", ".join(map(str, sublist)) + ")" for sublist in ftr])
 
-    async with rss_dict_lock:
+    async with reddit_dict_lock:
         pre_event = event
         for i, (title, data) in zip(itertools.count(1), list(bot.reddit_dict.items())):
             list_feed += (
@@ -699,11 +700,11 @@ async def reddit_editor(event, args, client):
     elif arg.r:
         data["allow_rss_spam"] = True
         data["paused"] = False
-        if scheduler.state == 2:
-            scheduler.resume()
-        elif not scheduler.running:
+        if reddit_scheduler.state == 2:
+            reddit_scheduler.resume()
+        elif not reddit_scheduler.running:
             schedule_reddit()
-            scheduler.start()
+            reddit_scheduler.start()
     if arg.pin or arg.nopin:
         data["pin_messages"] = arg.pin if not arg.nopin else False
     if arg.top:
