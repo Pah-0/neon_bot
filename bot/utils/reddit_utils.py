@@ -274,14 +274,14 @@ async def _send_video_post(feed_: dict, data: dict):
     body = feed_.get("content", "") or feed_.get("summary", "")
     if body:
         body = sanitize_text(body)[:1000]
-    author = feed_.get("author", "")
     link = feed_.get("link", "")
     chats = data.get("chat") or []
     feed_.get("pin", False)
 
     caption = f"*{title}*"
+    author = feed_.get("author", "")
     if author:
-        caption += f" by {author}"
+        caption += f"\n> submitted by /u/{author}"
     if body:
         caption += f"\n\n{body}"
     if link:
