@@ -189,4 +189,5 @@ try:
     if update_check.is_file():
         os.remove("update")
 except Exception:
-    print(f"Unexpected error in update.py: {sys.exc_info()[1]}")
+    traceback.print_exc()
+    sys.exit(1)
