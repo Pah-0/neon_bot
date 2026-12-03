@@ -200,8 +200,7 @@ async def rss_list(event, args, client):
 
     async with rss_dict_lock:
         for i, (title, data) in zip(itertools.count(1), list(bot.rss_dict.items())):
-            list_feed += f"\n\n{i}. *Title:* {title}\n*Feed Url:* {
-                data['link']}\n"
+            list_feed += f"\n\n{i}. *Title:* {title}\n*Feed Url:* {data['link']}\n"
             list_feed += f"*Chat:* {list_to_str(data['chat']) or 'Default'}\n"
             list_feed += f"*Include filter:* {parse_filter(data['inf'])}\n"
             list_feed += f"*Exclude filter:* {parse_filter(data['exf'])}\n"
@@ -259,9 +258,8 @@ async def rss_get(event, args, client):
             except IndexError:
                 link = rss_d.entries[item_num]["link"]
             item_info += f"*Name:* {
-                rss_d.entries[item_num]['title'].replace(
-                    '>', '').replace(
-                    '<', '')}\n"
+                rss_d.entries[item_num]['title'].replace('>', '').replace('<', '')
+            }\n"
             item_info += f"*Link:* {link}\n\n"
         for msg in split_text(item_info, "\n\n"):
             pre_event = await pre_event.reply(msg, quote=True)
@@ -311,7 +309,7 @@ async def rss_editor(event, args, client):
         get_unknown=True,
     )
     if not args:
-        return await event.reply(f"Please pass the title of the rss item to edit")
+        return await event.reply("Please pass the title of the rss item to edit")
     if not (data := bot.rss_dict.get(args)):
         return await event.reply(f"Could not find rss with title - {args}.")
     if not (
@@ -403,6 +401,17 @@ async def reddit_handler(event, args, client):
         -l - List subscribed subreddits
         -s SUBREDDIT -t TITLE [options] - Subscribe to a subreddit
         -e TITLE [options] - Edit a subscribed subreddit
+    Options (for -s and -e):
+        --top - Show top posts (sort=hot)
+        --hot - Show hot posts (sort=hot)
+        --new - Always show new posts (skip last_feed check)
+        --pin - Pin each feed message
+        --nopin - Stop pinning feed messages
+        -p - Pause the feed
+        --chat CHATS - Chat ids to send feeds to
+        --inf FILTER - Only send items matching these keywords
+        --exf FILTER - Skip items matching these keywords
+        -t TITLE - Change the title
     """
     user = event.from_user.id
     if not user_is_owner(user):
@@ -415,6 +424,10 @@ async def reddit_handler(event, args, client):
         ["-e", "store_true"],
         ["-p", "store_true"],
         ["--pin", "store_true"],
+        ["--nopin", "store_true"],
+        ["--top", "store_true"],
+        ["--hot", "store_true"],
+        ["--new", "store_true"],
         "--chat",
         "--inf",
         "--exf",
@@ -482,9 +495,7 @@ async def reddit_sub(event, args, client):
     if arg.chat:
         _default = False
         for chat_ in arg.chat.split():
-            chat_ = f"{
-                event.chat.id}:{
-                event.chat.server}" if chat_ == "." else chat_
+            chat_ = f"{event.chat.id}:{event.chat.server}" if chat_ == "." else chat_
             if chat_.casefold() != "default":
                 chat.append(chat_)
             else:
@@ -496,6 +507,11 @@ async def reddit_sub(event, args, client):
         inf_lists = [[]]
     if not exf_lists:
         exf_lists = [[]]
+    sort = "new"
+    if arg.top:
+        sort = "top"
+    elif arg.hot:
+        sort = "hot"
     bot.reddit_dict[title] = {
         "subreddit": subreddit,
         "last_feed": None,
@@ -506,9 +522,11 @@ async def reddit_sub(event, args, client):
         "paused": arg.p,
         "pin_messages": arg.pin,
         "allow_rss_spam": False,
+        "sort": sort,
+        "force_new": bool(arg.new),
     }
     await save2db2(bot.reddit_dict, "reddit")
-    msg = f"*Subscribed!*"
+    msg = "*Subscribed!*"
     msg += f"\n*Title:* {title}"
     msg += f"\n*Subreddit:* {subreddit}"
     msg += f"\n*Chat:-* {arg.chat or 'Default'}"
@@ -562,11 +580,15 @@ async def reddit_list(event, args, client):
     async with rss_dict_lock:
         pre_event = event
         for i, (title, data) in zip(itertools.count(1), list(bot.reddit_dict.items())):
-            list_feed += f"\n\n{i}. *Title:* {title}\n*Subreddit:* {
-                data['subreddit']}\n"
+            list_feed += (
+                f"\n\n{i}. *Title:* {title}\n*Subreddit:* {data['subreddit']}\n"
+            )
             list_feed += f"*Chat:* {list_to_str(data['chat']) or 'Default'}\n"
             list_feed += f"*Include filter:* {parse_filter(data['inf'])}\n"
             list_feed += f"*Exclude filter:* {parse_filter(data['exf'])}\n"
+            list_feed += f"*Sort:* {data.get('sort', 'new')}\n"
+            if data.get("force_new"):
+                list_feed += "*Always New:* Yes\n"
             list_feed += f"*Pin Messages:* {data.get('pin_messages', False)}\n"
             list_feed += f"*Paused:* {data['paused']}"
 
@@ -590,6 +612,9 @@ async def reddit_editor(event, args, client):
         -p - Pause the feed
         -r - Resume the feed
         -t TITLE - Change the title
+        --top - Set sort to top
+        --hot - Set sort to hot
+        --new - Set sort to new and force new posts to show
 
     *Filter format: "x or y|z" (or = either value, | = and). Pass disable or off to clear a filter.
     Wrap values containing spaces in double quotes.
@@ -608,11 +633,14 @@ async def reddit_editor(event, args, client):
         ["-r", "store_true"],
         ["--pin", "store_true"],
         ["--nopin", "store_true"],
+        ["--top", "store_true"],
+        ["--hot", "store_true"],
+        ["--new", "store_true"],
         to_parse=args,
         get_unknown=True,
     )
     if not args:
-        return await event.reply(f"Please pass the title of the reddit item to edit")
+        return await event.reply("Please pass the title of the reddit item to edit")
     if not (data := bot.reddit_dict.get(args)):
         return await event.reply(f"Could not find reddit with title - {args}.")
     if not (
@@ -624,6 +652,9 @@ async def reddit_editor(event, args, client):
         or arg.chat
         or arg.pin
         or arg.nopin
+        or arg.top
+        or arg.hot
+        or arg.new
     ):
         return await event.reply("Please supply at least one additional argument.")
 
@@ -671,6 +702,13 @@ async def reddit_editor(event, args, client):
             scheduler.start()
     if arg.pin or arg.nopin:
         data["pin_messages"] = arg.pin if not arg.nopin else False
+    if arg.top:
+        data["sort"] = "top"
+    elif arg.hot:
+        data["sort"] = "hot"
+    elif arg.new:
+        data["sort"] = "new"
+        data["force_new"] = True
     await save2db2(bot.reddit_dict, "reddit")
     await event.reply(
         f"Edited reddit configurations for reddit subscription with title - {args} successfully!"
@@ -1200,7 +1238,7 @@ async def ytdl_enable(event, args, client):
         bot.group_dict.setdefault(chat_id, {}).update(ytdl=True)
         await save2db2(bot.group_dict, "groups")
         await event.reply(
-            f"*Successfully enabled ytdl in {f'group: {chat_name.strip()}'if chat_name else 'pm.'}*"
+            f"*Successfully enabled ytdl in {f'group: {chat_name.strip()}' if chat_name else 'pm.'}*"
         )
     except Exception:
         await logger(Exception)
@@ -1239,7 +1277,7 @@ async def ytdl_disable(event, args, client):
         bot.group_dict.setdefault(chat_id, {}).update(ytdl=False)
         await save2db2(bot.group_dict, "groups")
         await event.reply(
-            f"*Successfully disabled ytdl in {f'group: {chat_name.strip()}'if chat_name else 'pm.'}*"
+            f"*Successfully disabled ytdl in {f'group: {chat_name.strip()}' if chat_name else 'pm.'}*"
         )
     except Exception:
         await logger(Exception)

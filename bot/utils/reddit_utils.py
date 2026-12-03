@@ -168,9 +168,9 @@ async def _backoff_sleep(title: str, delay: float | None = None):
     if delay is None:
         delay = min(BASE_BACKOFF * (2 ** (state["count"] - 1)), MAX_BACKOFF)
         delay += uniform(0, delay * 0.1)
-    _log_.info(f"Reddit feed '{title}' backing off {
-        delay:.1f}s (attempt {
-        state['count']})")
+    _log_.info(
+        f"Reddit feed '{title}' backing off {delay:.1f}s (attempt {state['count']})"
+    )
     await asyncio.sleep(delay)
 
 
@@ -178,7 +178,9 @@ def _reset_backoff(title: str):
     _error_state.pop(title, None)
 
 
-async def _fetch_subreddit_posts(subreddit: str, limit: int = 5):
+async def _fetch_subreddit_posts(
+    subreddit: str, limit: int = 5, sort: str | None = None
+):
     host = "arctic-shift.photon-reddit.com"
     async with _host_lock(host):
         elapsed = time.monotonic() - _host_last_request.get(host, 0)
@@ -189,6 +191,8 @@ async def _fetch_subreddit_posts(subreddit: str, limit: int = 5):
         try:
             async with aiohttp.ClientSession(headers=HEADERS) as session:
                 params = {"subreddit": subreddit, "limit": limit}
+                if sort == "desc":
+                    params["sort"] = "desc"
                 async with session.get(ARCTIC_SHIFT_API, params=params) as resp:
                     if resp.status == 429:
                         _log_.info(f"Reddit feed '{subreddit}' rate limited (429)")
@@ -199,13 +203,15 @@ async def _fetch_subreddit_posts(subreddit: str, limit: int = 5):
                         await _backoff_sleep(subreddit)
                         return None
                     if resp.status >= 500:
-                        _log_.info(f"Reddit feed '{subreddit}' returned {
-                            resp.status}")
+                        _log_.info(
+                            f"Reddit feed '{subreddit}' returned {resp.status}"
+                        )
                         await _backoff_sleep(subreddit)
                         return None
                     if resp.status >= 400:
-                        _log_.error(f"Reddit feed '{subreddit}' returned {
-                            resp.status}")
+                        _log_.error(
+                            f"Reddit feed '{subreddit}' returned {resp.status}"
+                        )
                         return None
                     data = await resp.json()
         except Exception as e:
@@ -255,7 +261,11 @@ async def reddit_monitor():
 
 async def process_reddit_feed(title: str, data: dict):
     async with _semaphore:
-        posts = await _fetch_subreddit_posts(data["subreddit"])
+        sort = data.get("sort", "new")
+        force_new = data.get("force_new", False)
+        posts = await _fetch_subreddit_posts(
+            data["subreddit"], sort="desc" if sort == "new" else None
+        )
         if posts is None:
             return
         if not posts:
@@ -268,7 +278,9 @@ async def process_reddit_feed(title: str, data: dict):
             first_post = posts[0]
             last_link = f"https://reddit.com{first_post['permalink']}"
             last_title = first_post["title"]
-            if data["last_feed"] == last_link or data["last_title"] == last_title:
+            if not force_new and (
+                data["last_feed"] == last_link or data["last_title"] == last_title
+            ):
                 return
 
             if not bot.rss_ran_once:
@@ -286,7 +298,9 @@ async def process_reddit_feed(title: str, data: dict):
                     content = post.get("selftext", "")
                     summary = content[:500] if content else ""
 
-                    if data["last_feed"] == url or data["last_title"] == item_title:
+                    if not force_new and (
+                        data["last_feed"] == url or data["last_title"] == item_title
+                    ):
                         break
                 except IndexError:
                     _log_.info(f"Processed {feed_count} posts for feed: {title}")
