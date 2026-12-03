@@ -129,6 +129,7 @@ class Runtime_Config:
         self.remind_dict = {}
         self.rss_dict = {}
         self.rss_ran_once = False
+        self.reddit_dict = {}
         self.stop_back_up = False
         self.user_dict = {}
         self.werewolf_stats = {}

@@ -113,7 +113,13 @@ async def _fetch_feed(title: str, link: str, retried=False):
         return None
 
     if status >= 400:
-        _log_.error(f"Feed '{title}' returned {status} - {link}")
+        if "reddit.com" in host:
+            _log_.error(
+                f"Feed '{title}' returned {status} - Reddit discontinued RSS feeds on Nov 13 2026; "
+                f"update your feed URL (e.g. use a third-party RSS proxy) - {link}"
+            )
+        else:
+            _log_.error(f"Feed '{title}' returned {status} - {link}")
         return None
 
     _reset_backoff(title)

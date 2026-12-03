@@ -1,0 +1,342 @@
+import asyncio
+import logging
+import time
+from random import shuffle, uniform
+from urllib.parse import urlparse
+
+import aiohttp
+
+from bot import reddit_dict_lock
+from bot.config import bot, conf
+from bot.workers.auto.schedule import addjob, scheduler
+
+from .db_utils import save2db2
+from .msg_utils import parse_and_send_rss
+
+_log_ = logging.getLogger(__name__)
+
+_CONCURRENCY = getattr(conf, "REDDIT_CONCURRENCY", 5)
+_semaphore = asyncio.Semaphore(_CONCURRENCY)
+
+_HOST_MIN_INTERVAL = getattr(conf, "REDDIT_HOST_MIN_INTERVAL", 15.0)
+_host_locks: dict[str, asyncio.Lock] = {}
+_host_last_request: dict[str, float] = {}
+
+ARCTIC_SHIFT_API = "https://arctic-shift.photon-reddit.com/api/posts/search"
+HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
+}
+
+
+def _host_lock(host: str) -> asyncio.Lock:
+    lock = _host_locks.get(host)
+    if lock is None:
+        lock = asyncio.Lock()
+        _host_locks[host] = lock
+    return lock
+
+
+_error_state: dict[str, dict] = {}
+BASE_BACKOFF = 5
+MAX_BACKOFF = 300
+
+
+def _is_transient_error(exc: Exception | None) -> bool:
+    if exc is None:
+        return False
+    return isinstance(
+        exc, (OSError, TimeoutError, ConnectionError, asyncio.TimeoutError, aiohttp.ClientError)
+    )
+
+
+async def _backoff_sleep(title: str, delay: float | None = None):
+    state = _error_state.setdefault(title, {"count": 0})
+    state["count"] += 1
+    if delay is None:
+        delay = min(BASE_BACKOFF * (2 ** (state["count"] - 1)), MAX_BACKOFF)
+        delay += uniform(0, delay * 0.1)
+    _log_.info(f"Reddit feed '{title}' backing off {delay:.1f}s (attempt {state['count']})")
+    await asyncio.sleep(delay)
+
+
+def _reset_backoff(title: str):
+    _error_state.pop(title, None)
+
+
+async def _fetch_subreddit_posts(subreddit: str, limit: int = 5):
+    host = "arctic-shift.photon-reddit.com"
+    async with _host_lock(host):
+        elapsed = time.monotonic() - _host_last_request.get(host, 0)
+        interval = _HOST_MIN_INTERVAL
+        wait = interval - elapsed
+        if wait > 0:
+            await asyncio.sleep(wait)
+        try:
+            async with aiohttp.ClientSession(headers=HEADERS) as session:
+                params = {"subreddit": subreddit, "limit": limit}
+                async with session.get(ARCTIC_SHIFT_API, params=params) as resp:
+                    if resp.status == 429:
+                        _log_.info(f"Reddit feed '{subreddit}' rate limited (429)")
+                        await _backoff_sleep(subreddit)
+                        return None
+                    if resp.status >= 500:
+                        _log_.info(f"Reddit feed '{subreddit}' returned {resp.status}")
+                        await _backoff_sleep(subreddit)
+                        return None
+                    if resp.status >= 400:
+                        _log_.error(f"Reddit feed '{subreddit}' returned {resp.status}")
+                        return None
+                    data = await resp.json()
+        except Exception as e:
+            _log_.error(f"Error fetching Reddit feed '{subreddit}': {e}")
+            await _backoff_sleep(subreddit)
+            return None
+        finally:
+            _host_last_request[host] = time.monotonic()
+
+    _reset_backoff(subreddit)
+    return data.get("data", []) if isinstance(data, dict) else []
+
+
+async def reddit_monitor():
+    if not conf.RSS_CHAT:
+        _log_.info("RSS_CHAT not set! Shutting down reddit scheduler...")
+        scheduler.shutdown(wait=False)
+        return
+    if len(bot.reddit_dict) == 0:
+        scheduler.pause()
+        return
+
+    items = list(bot.reddit_dict.items())
+    active_items = [(title, data) for title, data in items if not data["paused"]]
+
+    if not active_items:
+        scheduler.pause()
+        _log_.info("No active reddit feed\nReddit Monitor has been paused!")
+        return
+
+    shuffle(active_items)
+
+    results = await asyncio.gather(
+        *(process_reddit_feed(title, data) for title, data in active_items),
+        return_exceptions=True,
+    )
+
+    for (title, data), result in zip(active_items, results):
+        if isinstance(result, Exception):
+            _log_.error(f"{result} - Feed Name: {title} - Feed Link: {data['subreddit']}")
+
+    if not bot.rss_ran_once:
+        bot.rss_ran_once = True
+
+
+async def process_reddit_feed(title: str, data: dict):
+    async with _semaphore:
+        posts = await _fetch_subreddit_posts(data["subreddit"])
+        if posts is None:
+            return
+        if not posts:
+            _log_.info(f"No posts returned for subreddit: {title}")
+            return
+
+        _reset_backoff(title)
+
+        try:
+            first_post = posts[0]
+            last_link = f"https://reddit.com{first_post['permalink']}"
+            last_title = first_post["title"]
+            if data["last_feed"] == last_link or data["last_title"] == last_title:
+                return
+
+            if not bot.rss_ran_once:
+                data["allow_rss_spam"] = True
+
+            feed_count = 0
+            feed_list = []
+            while True:
+                try:
+                    post = posts[feed_count]
+                    item_title = post["title"]
+                    author = post.get("author")
+                    url = f"https://reddit.com{post['permalink']}"
+                    pic = get_pic_url(post)
+                    content = post.get("selftext", "")
+                    summary = content[:500] if content else ""
+
+                    if data["last_feed"] == url or data["last_title"] == item_title:
+                        break
+                except IndexError:
+                    _log_.info(
+                        f"Reached Max index no. {feed_count} for this feed: {title}. Maybe you need to use less RSS_DELAY to not miss some torrents"
+                    )
+                    if not data.get("allow_rss_spam"):
+                        _log_.info("Due to spam prevention, RSS feed has been reset.")
+                        feed_list = []
+                    break
+
+                parse = True
+                for flist in data["inf"]:
+                    if all(x not in item_title.lower() for x in flist):
+                        parse = False
+                        feed_count += 1
+                        break
+                for flist in data["exf"]:
+                    if any(x in item_title.lower() for x in flist):
+                        parse = False
+                        feed_count += 1
+                        break
+                if not parse:
+                    continue
+
+                pics, video_url = get_pic_url(post)
+                is_video_post = video_url is not None
+                media_type = "video" if is_video_post else "image" if pics else "text"
+
+                feed_ = {
+                    "author": author,
+                    "link": url,
+                    "pic": pics,
+                    "video_url": video_url,
+                    "media_type": media_type,
+                    "content": content,
+                    "summary": summary,
+                    "title": item_title,
+                    "pin": data.get("pin_messages", False),
+                }
+                feed_list.append(feed_)
+                feed_count += 1
+
+            for feed_ in reversed(feed_list):
+                await _send_with_retry(feed_, data, title)
+                await asyncio.sleep(1)
+
+            async with reddit_dict_lock:
+                bot.reddit_dict[title].update(
+                    {
+                        "allow_rss_spam": False,
+                        "last_feed": last_link,
+                        "last_title": last_title,
+                    }
+                )
+            await save2db2(bot.reddit_dict, "reddit")
+            _log_.info(f"Feed Name: {title}")
+            _log_.info(f"Last item: {last_link}")
+
+        except Exception as e:
+            if _is_transient_error(e):
+                await _backoff_sleep(title)
+            else:
+                _log_.error(f"{e} - Feed Name: {title} - Feed Link: {data['subreddit']}")
+
+
+async def _send_with_retry(feed_: dict, data: dict, title: str):
+    while True:
+        try:
+            media_type = feed_.get("media_type", "text")
+            if media_type == "video":
+                await _send_video_post(feed_, data)
+            else:
+                await parse_and_send_rss(feed_, data["chat"])
+            return
+        except Exception as e:
+            _log_.error(
+                f"{e} - Feed Name: {title} - failed sending item: {feed_.get('title')}"
+            )
+            return
+
+
+async def _send_video_post(feed_: dict, data: dict):
+    """Send a video post directly with body text as caption, no telegraph."""
+    from bot import bot
+    from bot import jid
+    from bot.utils.msg_utils import sanitize_text
+    import asyncio
+
+    video_url = feed_.get("video_url")
+    title = feed_.get("title", "")
+    body = feed_.get("content", "") or feed_.get("summary", "")
+    if body:
+        body = sanitize_text(body)[:1000]
+    author = feed_.get("author", "")
+    link = feed_.get("link", "")
+    chats = data.get("chat") or []
+    pin = feed_.get("pin", False)
+
+    caption = f"*{title}*"
+    if author:
+        caption += f" by {author}"
+    if body:
+        caption += f"\n\n{body}"
+    if link:
+        caption += f"\n\n*Link:* {link}"
+
+    expanded_chat = []
+    for chat in chats:
+        if chat:
+            expanded_chat.append(chat)
+        else:
+            expanded_chat.extend(conf.RSS_CHAT.split())
+
+    func_list = []
+    for chat in expanded_chat:
+        top_chat = chat.split(":")
+        if len(top_chat) > 1:
+            chat_jid, server = map(str, top_chat)
+        else:
+            chat_jid, server = str(top_chat[0]), "s.whatsapp.net"
+        func = bot.client.send_video(
+            jid.build_jid(chat_jid, server=server),
+            video_url,
+            caption,
+        )
+        func_list.append(func)
+    await asyncio.gather(*func_list)
+
+
+def get_pic_url(post: dict) -> tuple[list | None, str | None]:
+    """
+    Return (image_urls, video_url_or_None).
+    If the post is a video (v.redd.it / is_video), video_url is set.
+    Otherwise video_url is None and pics contains image URLs.
+    """
+    pics = []
+    video_url = None
+    is_video = post.get("is_video", False)
+    domain = post.get("domain", "")
+    url = post.get("url", "")
+
+    # Check for video via domain or is_video
+    if is_video or "v.redd.it" in domain:
+        # Extract video URL from media or direct URL
+        media = post.get("media", {}) or {}
+        reddit_video = media.get("reddit_video", {}) or {}
+        fallback = reddit_video.get("fallback_url", "")
+        dash = reddit_video.get("dash_url", "")
+        hls = reddit_video.get("hls_url", "")
+        # Prefer fallback as direct mp4; otherwise use available parts
+        if fallback:
+            video_url = fallback
+        elif dash:
+            video_url = dash
+        elif hls:
+            video_url = hls
+
+    # If not a video, collect image URLs as before
+    if not is_video and "v.redd.it" not in domain:
+        if url and any(url.endswith(ext) for ext in (".jpg", ".jpeg", ".png", ".gif", ".webp")):
+            pics.append(url)
+        preview = post.get("preview", {})
+        images = preview.get("images", [])
+        for img in images:
+            source = img.get("source", {})
+            img_url = source.get("url")
+            if img_url:
+                pics.append(img_url.replace("&amp;", "&"))
+    return (pics if pics else None), video_url
+
+
+def schedule_reddit():
+    addjob(conf.RSS_DELAY, reddit_monitor)
+
+
+schedule_reddit()
