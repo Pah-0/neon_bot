@@ -34,6 +34,7 @@ def stores() -> dict:
         "groups": (bot.group_dict, 1),
         "users": (bot.user_dict, 1),
         "rss": (bot.rss_dict, 1),
+        "reddit": (bot.reddit_dict, 1),
         "reminders": (bot.remind_dict, 1),
         "gift": (bot.gift_dict, 1),
         "note": (bot.notes_dict, 2),

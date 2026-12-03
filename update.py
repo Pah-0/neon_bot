@@ -23,8 +23,8 @@ try:
     UPSTREAM_BRANCH = config("UPSTREAM_BRANCH", default="main")
 
 except Exception:
-    print("Environment vars Missing")
     traceback.print_exc()
+    raise
 
 
 update_check = Path("update")
@@ -149,9 +149,16 @@ try:
         code = sys.argv[2] if len(sys.argv) > 2 else "?"
         log = pr_state.get("_crash_log", "")
         update = end_pr_test(pr_state, f"crashed (exit code {code})", log)
-        print(
-            f"PR #{
-                pr_state.get('pr')} crashed, went back to {UPSTREAM_BRANCH}")
+        if log:
+            print(
+                f"PR #{pr_state.get('pr')} crashed (exit code {code}), "
+                f"went back to {UPSTREAM_BRANCH}:\n{log}"
+            )
+        else:
+            print(
+                f"PR #{pr_state.get('pr')} crashed (exit code {code}), "
+                f"went back to {UPSTREAM_BRANCH} (no stderr captured)"
+            )
     elif pr_state.get("pr") and (ALWAYS_DEPLOY_LATEST is True or update_check.is_file()):
         if update_to_pr(pr_state["pr"]):
             pr_state["sha"] = short_sha()
@@ -170,7 +177,7 @@ try:
         if update.returncode == 0:
             print('Successfully updated with latest commit from UPSTREAM_REPO')
         else:
-            print('Something went wrong while updating,maybe invalid upstream repo?')
+            print('Something went wrong while updating, maybe invalid upstream repo?')
     # Any update (or a PR, or going back from one) can change the
     # requirements
     if (update is not None or switched) and (
@@ -183,3 +190,4 @@ try:
         os.remove("update")
 except Exception:
     traceback.print_exc()
+    sys.exit(1)

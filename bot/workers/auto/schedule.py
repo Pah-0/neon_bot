@@ -5,8 +5,8 @@ from apscheduler.triggers.interval import IntervalTrigger
 from tzlocal import get_localzone
 
 
-def addjob(delay: int, function, id="0", name="RSS"):
-    scheduler.add_job(
+def addjob(delay: int, function, id="0", name="RSS", target_scheduler=None):
+    (target_scheduler if target_scheduler is not None else scheduler).add_job(
         function,
         trigger=IntervalTrigger(seconds=delay),
         id=id,
@@ -20,3 +20,4 @@ def addjob(delay: int, function, id="0", name="RSS"):
 
 scheduler = AsyncIOScheduler(timezone=str(get_localzone()))
 scheduler2 = AsyncIOScheduler(timezone=str(get_localzone()))
+reddit_scheduler = AsyncIOScheduler(timezone=str(get_localzone()))

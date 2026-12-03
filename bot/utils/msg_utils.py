@@ -1,5 +1,6 @@
 import argparse
 import asyncio
+import html
 import logging
 import re
 import traceback
@@ -17,14 +18,14 @@ from .bot_utils import post_to_tgph, set_name
 # isort: off
 from .events import (
     Event,  # noqa  # pylint: disable=unused-import
-    construct_event,
-    construct_message,
-    construct_msg_and_evt,
-    dd_media,
-    download_media,
-    event_handler,
-    function_dict,
-    patch_msg_sender,
+    construct_event,  # noqa: F401
+    construct_message,  # noqa: F401
+    construct_msg_and_evt,  # noqa: F401
+    dd_media,  # noqa: F401
+    download_media,  # noqa: F401
+    event_handler,  # noqa: F401
+    function_dict,  # noqa: F401
+    patch_msg_sender,  # noqa: F401
 )
 
 # isort: on
@@ -271,6 +272,57 @@ async def parse_and_send_rss(data: dict, chat_ids: list = None):
         await logger(Exception)
 
 
+async def parse_and_send_reddit(data: dict, chat_ids: list = None):
+    """Send Reddit posts without Telegraph."""
+    try:
+        author = data.get("author")
+        chats = chat_ids or conf.RSS_CHAT.split()
+        pics = data.get("pic", []) or []
+        content = format_reddit_text(data.get("content", ""))
+        title = format_reddit_text(data.get("title", ""))
+        url = data.get("link")
+        pin = data.get("pin", False)
+
+        caption = f"*{title}*"
+        if author:
+            caption += f"\n> submitted by /u/{author}"
+        caption += "\n\n"
+        if content:
+            caption += content[:4000]
+            caption += f"\n\n*Link:* {url}"
+        else:
+            caption += f"*Link:* {url}"
+
+        expanded_chat = []
+        for chat in chats:
+            (
+                expanded_chat.append(chat)
+                if chat
+                else expanded_chat.extend(conf.RSS_CHAT.split())
+            )
+        func_list = []
+        for chat in expanded_chat:
+            top_chat = chat.split(":")
+            chat, server = (
+                map(str, top_chat)
+                if len(top_chat) > 1
+                else (str(top_chat[0]), "s.whatsapp.net")
+            )
+            func = send_rss(caption, chat, pics, server, pin)
+            func_list.append(func)
+        await asyncio.gather(*func_list)
+    except Exception:
+        await logger(Exception)
+
+
+def format_reddit_text(text: str) -> str:
+    """Convert common Reddit Markdown escapes/formatting to WhatsApp text."""
+    text = html.unescape(text or "")
+    text = re.sub(r"\\([\\`*_{}\[\]()#+.!|>~-])", r"\1", text)
+    text = re.sub(r"\*\*(.+?)\*\*", r"*\1*", text, flags=re.DOTALL)
+    return re.sub(r"\[([^\]]+)\]\((https?://[^)]+)\)", r"\1 (\2)", text)
+
+
 async def send_rss(caption: str, chat: str, pics, server: str, pin: bool = False):
     try:
         len_pic = len(pics)
@@ -298,7 +350,7 @@ async def send_rss(caption: str, chat: str, pics, server: str, pin: bool = False
                 except Exception:
                     pass
             remaining_pics = pics[1:]
-            if remaining_pics == 1:
+            if len(remaining_pics) == 1:
                 img = remaining_pics[0]
                 reply_media = msg.reply_photo
                 if img.endswith(".gif"):

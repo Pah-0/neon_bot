@@ -163,6 +163,7 @@ Each sends buttons to pick from when several titles match (or a poll if buttons 
 - `.ban` / `.unban`: Ban or unban a user from using the bot.
 - `.pause [on/off]`: Make the bot ignore non-owners.
 - `.rss`: Manage RSS feed subscriptions.
+- `.reddit`: Manage Reddit feed subscriptions (posts are fetched from the Arctic Shift API).
 - `.call [link]` / `.endcall`: Play a replied audio or a link into a voice call in the chat (for testing; needs `ENABLE_CALLS`) / hang up.
 - `.update` / `.restart`: Update or restart the bot.
 - `.update -pr <number>`: Switch to a pull request's code to test it. `.update` goes back to the main code, and so does the bot by itself if it crashes on the pull request (when started with `run.sh`).

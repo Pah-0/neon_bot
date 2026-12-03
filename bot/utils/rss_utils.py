@@ -113,7 +113,13 @@ async def _fetch_feed(title: str, link: str, retried=False):
         return None
 
     if status >= 400:
-        _log_.error("Feed '{title}' returned {status} - {link}")
+        if "reddit.com" in host:
+            _log_.error(
+                f"Feed '{title}' returned {status} - Reddit discontinued RSS feeds on Nov 13 2026; "
+                f"update your feed URL (e.g. use a third-party RSS proxy) - {link}"
+            )
+        else:
+            _log_.error(f"Feed '{title}' returned {status} - {link}")
         return None
 
     _reset_backoff(title)
@@ -218,11 +224,15 @@ async def process_feed(title: str, data: dict):
 
                 parse = True
                 for flist in data["inf"]:
+                    if not flist:
+                        continue
                     if all(x not in item_title.lower() for x in flist):
                         parse = False
                         feed_count += 1
                         break
                 for flist in data["exf"]:
+                    if not flist:
+                        continue
                     if any(x in item_title.lower() for x in flist):
                         parse = False
                         feed_count += 1

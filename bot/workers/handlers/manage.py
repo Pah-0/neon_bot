@@ -6,7 +6,7 @@ from inspect import getdoc
 
 from feedparser import parse as feedparse
 
-from bot import bot, jid, rss_dict_lock
+from bot import bot, conf, jid, reddit_dict_lock, rss_dict_lock
 from bot.utils.bot_utils import list_to_str, set_name, split_text
 from bot.utils.db_utils import save2db2
 from bot.utils.events import Event
@@ -26,9 +26,11 @@ from bot.utils.msg_utils import (
     user_is_sudoer,
 )
 from bot.utils.os_utils import PR_STATE_FILE, re_x, restart_already_handled, updater
+from bot.utils.reddit_utils import schedule_reddit
 from bot.utils.rss_utils import schedule_rss, scheduler
 from bot.utils.runtime import shutdown_services
 from bot.utils.user_utils import target_user
+from bot.workers.auto.schedule import reddit_scheduler
 
 
 async def restart_handler(event, args, client):
@@ -310,7 +312,7 @@ async def rss_editor(event, args, client):
         get_unknown=True,
     )
     if not args:
-        return await event.reply(f"Please pass the title of the rss item to edit")
+        return await event.reply("Please pass the title of the rss item to edit")
     if not (data := bot.rss_dict.get(args)):
         return await event.reply(f"Could not find rss with title - {args}.")
     if not (
@@ -392,6 +394,330 @@ async def del_rss(event, args, client):
     await save2db2(bot.rss_dict, "rss")
     await event.reply(msg)
     await logger(e=msg)
+
+
+async def reddit_handler(event, args, client):
+    """
+    [Owner | Sudo] Manage Reddit subreddit subscriptions.
+    Arguments (only the first matching flag is used, in this order):
+        -d TITLE - Unsubscribe from a subscribed subreddit
+        -l - List subscribed subreddits
+        -s SUBREDDIT -t TITLE [options] - Subscribe to a subreddit
+        -e TITLE [options] - Edit a subscribed subreddit
+    Options (for -s and -e):
+        --top - Show top posts (sort=hot)
+        --hot - Show hot posts (sort=hot)
+        --new - Always show new posts (skip last_feed check)
+        --pin - Pin each feed message
+        --nopin - Stop pinning feed messages
+        -p - Pause the feed
+        --chat CHATS - Chat ids to send feeds to
+        --inf FILTER - Only send items matching these keywords
+        --exf FILTER - Skip items matching these keywords
+        -t TITLE - Change the title
+    """
+    user = event.from_user.id
+    if not user_is_owner(user):
+        if not user_is_sudoer(user):
+            return await event.react("🚫")
+    arg, args = get_args(
+        ["-d", "store_true"],
+        ["-l", "store_true"],
+        ["-s", "store_true"],
+        ["-e", "store_true"],
+        ["-p", "store_true"],
+        ["--pin", "store_true"],
+        ["--nopin", "store_true"],
+        ["--top", "store_true"],
+        ["--hot", "store_true"],
+        ["--new", "store_true"],
+        "--chat",
+        "--inf",
+        "--exf",
+        "-t",
+        to_parse=args,
+        get_unknown=True,
+    )
+    if not (arg.d or arg.l or arg.s or arg.e):
+        return await event.reply(f"{reddit_handler.__doc__}")
+    if arg.d:
+        await event_handler(
+            event, reddit_rem, client, True, default_args=args, use_default_args=True
+        )
+    elif arg.l:
+        await event_handler(event, reddit_list, client, default_args=args)
+    elif arg.s:
+        await event_handler(event, reddit_sub, client, True, default_args=args)
+    elif arg.e:
+        await event_handler(event, reddit_editor, client, True, default_args=args)
+
+
+async def reddit_sub(event, args, client):
+    """
+    [Owner | Sudo] Subscribe to a Reddit subreddit.
+    Usage: reddit -s SUBREDDIT -t TITLE [options]
+    Arguments:
+        SUBREDDIT - Subreddit name (e.g. genshin_memepact) [required]
+        -t TITLE - Unique title for the feed [required]
+        --chat CHATS - Chat ids to send feeds to, space separated. Use . for this chat and default for RSS_CHAT (default: RSS_CHAT)
+        --inf FILTER - Only send items matching these keywords*
+        --exf FILTER - Skip items matching these keywords*
+        --pin - Pin each feed message when sent
+        -p - Add the feed paused
+
+    *Filter format: "x or y|z" (or = either value, | = and)
+    Wrap values containing spaces in double quotes.
+    """
+    user = event.from_user.id
+    if not user_is_owner(user):
+        if not user_is_sudoer(user):
+            return
+    arg, args = get_args(
+        "-t",
+        "--exf",
+        "--inf",
+        "--chat",
+        ["-p", "store_true"],
+        ["--pin", "store_true"],
+        ["-s", "store_true"],
+        to_parse=args,
+        get_unknown=True,
+    )
+    if not (arg.t and args):
+        return await event.reply(f"{reddit_sub.__doc__}")
+    subreddit = args
+    title = arg.t
+
+    if bot.reddit_dict.get(title):
+        return await event.reply(
+            f"This title *{title}* has already been subscribed!. *Please choose another title!*",
+        )
+    inf_lists = []
+    exf_lists = []
+    chat = []
+    if arg.chat:
+        _default = False
+        for chat_ in arg.chat.split():
+            chat_ = f"{
+                event.chat.id}:{
+                event.chat.server}" if chat_ == "." else chat_
+            if chat_.casefold() != "default":
+                chat.append(chat_)
+            else:
+                if _default:
+                    continue
+                chat.append(None)
+                _default = True
+    if not inf_lists:
+        inf_lists = [[]]
+    if not exf_lists:
+        exf_lists = [[]]
+    sort = "new"
+    if arg.top:
+        sort = "top"
+    elif arg.hot:
+        sort = "hot"
+    bot.reddit_dict[title] = {
+        "subreddit": subreddit,
+        "last_feed": None,
+        "last_title": None,
+        "chat": chat if chat else [conf.RSS_CHAT],
+        "inf": inf_lists,
+        "exf": exf_lists,
+        "paused": arg.p,
+        "pin_messages": arg.pin,
+        "allow_rss_spam": False,
+        "sort": sort,
+        "force_new": bool(arg.new),
+    }
+    await save2db2(bot.reddit_dict, "reddit")
+    msg = "*Subscribed!*"
+    msg += f"\n*Title:* {title}"
+    msg += f"\n*Subreddit:* {subreddit}"
+    msg += f"\n*Chat:-* {arg.chat or 'Default'}"
+    msg += f"\n*Filters:-*\ninf: {arg.inf}\nexf: {arg.exf}"
+    msg += f"\n*Pin Messages:-* {arg.pin}"
+    msg += f"\n*Paused:-* {arg.p}"
+    await event.reply(msg, quote=True)
+    await logger(e=msg)
+
+
+async def reddit_rem(event, args, client):
+    """
+    [Owner | Sudo] Unsubscribe from a Reddit subreddit subscription.
+    Usage: reddit -d TITLE
+    Arguments:
+        TITLE - Title of the subscribed subreddit to remove
+    """
+    user = event.from_user.id
+    if not user_is_owner(user):
+        if not user_is_sudoer(user):
+            return
+    if not bot.reddit_dict.get(args):
+        return await event.reply(f"'{args}' not found in list of subscribed reddits!")
+    bot.reddit_dict.pop(args)
+    msg = f"Succesfully removed '{args}' from subscribed reddits!"
+    await save2db2(bot.reddit_dict, "reddit")
+    await event.reply(msg)
+    await logger(e=msg)
+
+
+async def reddit_list(event, args, client):
+    """
+    [Owner | Sudo] List subscribed Reddit subreddits with their settings.
+    Arguments: None
+    """
+    user = event.from_user.id
+    if not user_is_owner(user):
+        if not user_is_sudoer(user):
+            return
+    if not bot.reddit_dict:
+        return await event.reply(
+            "*No subscriptions!*",
+        )
+    list_feed = ""
+
+    def parse_filter(ftr: str):
+        if not ftr:
+            return None
+        return ", ".join(["(" + ", ".join(map(str, sublist)) + ")" for sublist in ftr])
+
+    async with reddit_dict_lock:
+        pre_event = event
+        for i, (title, data) in zip(itertools.count(1), list(bot.reddit_dict.items())):
+            list_feed += (
+                f"\n\n{i}. *Title:* {title}\n*Subreddit:* {data['subreddit']}\n"
+            )
+            list_feed += f"*Chat:* {list_to_str(data['chat']) or 'Default'}\n"
+            list_feed += f"*Include filter:* {parse_filter(data['inf'])}\n"
+            list_feed += f"*Exclude filter:* {parse_filter(data['exf'])}\n"
+            list_feed += f"*Sort:* {data.get('sort', 'new')}\n"
+            if data.get("force_new"):
+                list_feed += "*Always New:* Yes\n"
+            list_feed += f"*Pin Messages:* {data.get('pin_messages', False)}\n"
+            list_feed += f"*Paused:* {data['paused']}"
+
+    lmsg = split_text(list_feed.strip("\n"), "\n\n", True)
+    for i, msg in zip(itertools.count(1), lmsg):
+        msg = f"*Your subscriptions* #{i}" + msg
+        pre_event = await pre_event.reply(msg, quote=True)
+        await asyncio.sleep(5)
+
+
+async def reddit_editor(event, args, client):
+    """
+    [Owner | Sudo] Edit a subscribed Reddit subreddit subscription.
+    Usage: reddit -e TITLE [options]
+    Options (at least one required):
+        --chat CHATS - Chat ids to send feeds to, space separated. Use . for this chat and default for RSS_CHAT
+        --inf FILTER - Only send items matching these keywords*
+        --exf FILTER - Skip items matching these keywords*
+        --pin - Pin each feed message when sent
+        --nopin - Stop pinning feed messages
+        -p - Pause the feed
+        -r - Resume the feed
+        -t TITLE - Change the title
+        --top - Set sort to top
+        --hot - Set sort to hot
+        --new - Set sort to new and force new posts to show
+
+    *Filter format: "x or y|z" (or = either value, | = and). Pass disable or off to clear a filter.
+    Wrap values containing spaces in double quotes.
+    """
+    user = event.from_user.id
+    if not user_is_owner(user):
+        if not user_is_sudoer(user):
+            return
+    arg, args = get_args(
+        "-t",
+        "--exf",
+        "--inf",
+        "--chat",
+        ["-e", "store_true"],
+        ["-p", "store_true"],
+        ["-r", "store_true"],
+        ["--pin", "store_true"],
+        ["--nopin", "store_true"],
+        ["--top", "store_true"],
+        ["--hot", "store_true"],
+        ["--new", "store_true"],
+        to_parse=args,
+        get_unknown=True,
+    )
+    if not args:
+        return await event.reply("Please pass the title of the reddit item to edit")
+    if not (data := bot.reddit_dict.get(args)):
+        return await event.reply(f"Could not find reddit with title - {args}.")
+    if not (
+        arg.t
+        or arg.exf
+        or arg.inf
+        or arg.p
+        or arg.r
+        or arg.chat
+        or arg.pin
+        or arg.nopin
+        or arg.top
+        or arg.hot
+        or arg.new
+    ):
+        return await event.reply("Please supply at least one additional argument.")
+
+    if arg.t:
+        del bot.reddit_dict[args]
+        bot.reddit_dict[arg.t] = data
+    if arg.chat:
+        _default = False
+        data["chat"] = []
+        for chat in arg.chat.split():
+            if chat == ".":
+                chat = f"{event.chat.id}:{event.chat.server}"
+            if chat.casefold() != "default":
+                data["chat"].append(chat)
+            else:
+                if _default:
+                    continue
+                data["chat"].append(None)
+                _default = True
+    if arg.exf:
+        exf_lists = []
+        if arg.exf.casefold() not in ("disable", "off"):
+            filters_list = arg.exf.split("|")
+            for x in filters_list:
+                y = x.split(" or ")
+                exf_lists.append(y)
+        data["exf"] = exf_lists
+    if arg.inf:
+        inf_lists = []
+        if arg.inf.casefold() not in ("disable", "off"):
+            filters_list = arg.inf.split("|")
+            for x in filters_list:
+                y = x.split(" or ")
+                inf_lists.append(y)
+        data["inf"] = inf_lists
+    if arg.p:
+        data["paused"] = True
+    elif arg.r:
+        data["allow_rss_spam"] = True
+        data["paused"] = False
+        if reddit_scheduler.state == 2:
+            reddit_scheduler.resume()
+        elif not reddit_scheduler.running:
+            schedule_reddit()
+            reddit_scheduler.start()
+    if arg.pin or arg.nopin:
+        data["pin_messages"] = arg.pin if not arg.nopin else False
+    if arg.top:
+        data["sort"] = "top"
+    elif arg.hot:
+        data["sort"] = "hot"
+    elif arg.new:
+        data["sort"] = "new"
+        data["force_new"] = True
+    await save2db2(bot.reddit_dict, "reddit")
+    await event.reply(
+        f"Edited reddit configurations for reddit subscription with title - {args} successfully!"
+    )
 
 
 async def rss_sub(event, args, client):
@@ -917,7 +1243,7 @@ async def ytdl_enable(event, args, client):
         bot.group_dict.setdefault(chat_id, {}).update(ytdl=True)
         await save2db2(bot.group_dict, "groups")
         await event.reply(
-            f"*Successfully enabled ytdl in {f'group: {chat_name.strip()}'if chat_name else 'pm.'}*"
+            f"*Successfully enabled ytdl in {f'group: {chat_name.strip()}' if chat_name else 'pm.'}*"
         )
     except Exception:
         await logger(Exception)
@@ -956,7 +1282,7 @@ async def ytdl_disable(event, args, client):
         bot.group_dict.setdefault(chat_id, {}).update(ytdl=False)
         await save2db2(bot.group_dict, "groups")
         await event.reply(
-            f"*Successfully disabled ytdl in {f'group: {chat_name.strip()}'if chat_name else 'pm.'}*"
+            f"*Successfully disabled ytdl in {f'group: {chat_name.strip()}' if chat_name else 'pm.'}*"
         )
     except Exception:
         await logger(Exception)

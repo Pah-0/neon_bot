@@ -52,6 +52,7 @@ from .workers.handlers.manage import (
     grt_toggle,
     nsfw_block,
     pause_handler,
+    reddit_handler,
     restart_handler,
     rss_handler,
     setname,
@@ -324,6 +325,11 @@ async def _(client: NewAClient, message: Event):
 @bot.register("rss")
 async def _(client: NewAClient, message: Event):
     await event_handler(message, rss_handler, require_args=True)
+
+
+@bot.register("reddit")
+async def _(client: NewAClient, message: Event):
+    await event_handler(message, reddit_handler, require_args=True)
 
 
 @bot.register("gicodes")
