@@ -93,12 +93,12 @@ async def _fetch_subreddit_posts(subreddit: str, limit: int = 5):
                         return None
                     if resp.status >= 500:
                         _log_.info(f"Reddit feed '{subreddit}' returned {
-                                resp.status}")
+                            resp.status}")
                         await _backoff_sleep(subreddit)
                         return None
                     if resp.status >= 400:
                         _log_.error(f"Reddit feed '{subreddit}' returned {
-                                resp.status}")
+                            resp.status}")
                         return None
                     data = await resp.json()
         except Exception as e:
