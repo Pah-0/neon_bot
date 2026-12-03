@@ -127,6 +127,7 @@ async def manage_cmds(event, args, client):
 {pre}ban - *[Owner | Sudo] Prevent a user from using bot*
 {pre}unban - *[Owner | Sudo] Unban a user*
 {pre}rss - *[Owner | Sudo] Setup bot to auto post RSS feeds*
+{pre}reddit - *[Owner | Sudo] Setup bot to auto post Reddit feeds*
 {pre}update - *[Owner | Sudo] Update & restarts bot, or test a pull request with -pr <number>*
 {pre}restart - *[Owner | Sudo] Restarts bot*
 {pre}call - *[Owner | Sudo] Play replied audio or a link in a voice call (test)*
