@@ -17,8 +17,14 @@ from .bot_utils import post_to_tgph, set_name
 # isort: off
 from .events import (
     Event,  # noqa  # pylint: disable=unused-import
-    construct_event,
-    construct_message,
+    construct_event,  # noqa: F401
+    construct_message,  # noqa: F401
+    construct_msg_and_evt,  # noqa: F401
+    dd_media,  # noqa: F401
+    download_media,  # noqa: F401
+    event_handler,  # noqa: F401
+    function_dict,  # noqa: F401
+    patch_msg_sender,  # noqa: F401
 )
 
 # isort: on

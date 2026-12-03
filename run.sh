@@ -3,12 +3,9 @@
 main() {
     clear && python3 update.py || exit 1
     while true; do
-        if [ -f .pr_test ]; then
-            # Kept to report why, if the PR being tested crashes
-            python3 -m bot 2> >(tee .bot_stderr.log >&2)
-        else
-            python3 -m bot
-        fi
+        # Capture stderr to .bot_stderr.log so update.py can report
+        # what crashed, whether or not we're testing a PR.
+        python3 -m bot 2> >(tee .bot_stderr.log >&2)
         code=$?
         # Clean exits and stops (Ctrl+C, SIGTERM, SIGKILL) end here as before
         case $code in 0|130|137|143) exit $code ;; esac
