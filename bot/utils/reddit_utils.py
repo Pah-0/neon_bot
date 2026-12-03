@@ -329,7 +329,7 @@ def get_pic_url(post: dict) -> tuple[list | None, str | None]:
     # Check for video via domain or is_video
     if is_video or "v.redd.it" in domain:
         # Extract video URL from media or direct URL
-        media = post.get("media", {}) or {}
+        media = post.get("secure_media") or post.get("media", {}) or {}
         reddit_video = media.get("reddit_video", {}) or {}
         fallback = reddit_video.get("fallback_url", "")
         dash = reddit_video.get("dash_url", "")
