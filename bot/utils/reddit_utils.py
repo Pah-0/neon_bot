@@ -1,6 +1,9 @@
 import asyncio
+import html
 import logging
+import os
 import time
+import urllib.parse
 from random import shuffle, uniform
 
 import aiohttp
@@ -315,6 +318,7 @@ def get_pic_url(post: dict) -> tuple[list | None, str | None]:
     Return (image_urls, video_url_or_None).
     If the post is a video (v.redd.it / is_video), video_url is set.
     Otherwise video_url is None and pics contains image URLs.
+    Handles single images, previews, and gallery posts.
     """
     pics = []
     video_url = None
@@ -338,19 +342,37 @@ def get_pic_url(post: dict) -> tuple[list | None, str | None]:
         elif hls:
             video_url = hls
 
-    # If not a video, collect image URLs as before
+    # If not a video, collect image URLs
     if not is_video and "v.redd.it" not in domain:
+        # Gallery posts: images live in gallery_data.items + media_metadata
+        metadata = post.get("media_metadata") or {}
+        for entry in (post.get("gallery_data") or {}).get("items", []):
+            meta = metadata.get(entry.get("media_id")) or {}
+            if meta.get("status", "valid") != "valid":
+                continue
+            source = meta.get("s") or {}
+            if meta.get("e") == "Image" and source.get("u"):
+                # The full-size original, under i.redd.it
+                path = urllib.parse.urlparse(html.unescape(source["u"])).path
+                pics.append(f"https://i.redd.it/{os.path.basename(path)}")
+            elif meta.get("e") == "AnimatedImage" and (
+                src := source.get("mp4") or source.get("gif")
+            ):
+                pics.append(html.unescape(src))
+        # Single image post
         if url and any(
             url.endswith(ext) for ext in (".jpg", ".jpeg", ".png", ".gif", ".webp")
         ):
             pics.append(url)
-        preview = post.get("preview", {})
-        images = preview.get("images", [])
-        for img in images:
-            source = img.get("source", {})
-            img_url = source.get("url")
-            if img_url:
-                pics.append(img_url.replace("&amp;", "&"))
+        # Fallback to preview images
+        if not pics:
+            preview = post.get("preview", {})
+            images = preview.get("images", [])
+            for img in images:
+                source = img.get("source", {})
+                img_url = source.get("url")
+                if img_url:
+                    pics.append(img_url.replace("&amp;", "&"))
     return (pics if pics else None), video_url
 
 
