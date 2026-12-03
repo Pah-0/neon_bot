@@ -19,12 +19,6 @@ from .events import (
     Event,  # noqa  # pylint: disable=unused-import
     construct_event,
     construct_message,
-    construct_msg_and_evt,
-    dd_media,
-    download_media,
-    event_handler,
-    function_dict,
-    patch_msg_sender,
 )
 
 # isort: on
@@ -278,19 +272,16 @@ async def parse_and_send_reddit(data: dict, chat_ids: list = None):
         chats = chat_ids or conf.RSS_CHAT.split()
         pics = data.get("pic", []) or []
         content = data.get("content")
-        summary = sanitize_text(data.get("summary"))
         title = data.get("title")
         url = data.get("link")
         pin = data.get("pin", False)
 
         caption = f"*{title}*"
         if author:
-            caption += f"\nsubmitted by /u/{author}"
+            caption += f"\n> submitted by /u/{author}"
         caption += "\n\n"
-        if summary:
-            caption += f"{summary.strip()}"
         if content:
-            caption += f"\n{content[:4000]}"
+            caption += f"{content[:4000]}"
             caption += f"\n\n*Link:* {url}"
         else:
             caption += f"*Link:* {url}"
