@@ -467,7 +467,7 @@ def get_pic_url(post: dict) -> tuple[list | None, str | None]:
         elif hls:
             video_url = hls
         # If no playable video URL available, do not try to send raw v.redd.it link
-        # Telegram cannot play DASH/HLS streams directly
+        # WhatsApp cannot play DASH/HLS streams directly
 
     # If not a video, collect image URLs
     if not is_video and "v.redd.it" not in domain:
