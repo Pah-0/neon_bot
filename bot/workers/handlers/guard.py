@@ -1,5 +1,4 @@
 import datetime
-import io
 import re
 from inspect import getdoc
 from zoneinfo import ZoneInfo, available_timezones
@@ -176,19 +175,6 @@ async def captcha(event: Event, args, client):
     await event.reply(
         f"*Join captcha is {state}* ({config['minutes']} minutes to solve it)."
     )
-
-
-def make_captcha() -> tuple[bytes, str]:
-    """(PNG of a code, the code)"""
-    from multicolorcaptcha import CaptchaGenerator
-
-    result = CaptchaGenerator(2).gen_captcha_image(difficult_level=2)
-    # Older versions return a dict, newer ones an object
-    image = result["image"] if isinstance(result, dict) else result.image
-    code = result["characters"] if isinstance(result, dict) else result.characters
-    out = io.BytesIO()
-    image.save(out, format="png")
-    return out.getvalue(), str(code)
 
 
 async def captcha_gate(event: Event, _, client):
