@@ -272,7 +272,7 @@ async def parse_and_send_rss(data: dict, chat_ids: list = None):
 
 
 async def parse_and_send_reddit(data: dict, chat_ids: list = None):
-    """Send Reddit posts without Telegraph. Includes author quote line."""
+    """Send Reddit posts without Telegraph."""
     try:
         author = data.get("author")
         chats = chat_ids or conf.RSS_CHAT.split()
@@ -285,13 +285,15 @@ async def parse_and_send_reddit(data: dict, chat_ids: list = None):
 
         caption = f"*{title}*"
         if author:
-            caption += f"\n> submitted by /u/{author}"
-        if not content:
-            caption += f"\n\n*Link:* {url}\n"
-        caption += f"\n> {summary.strip()}" if summary else ""
+            caption += f"\nsubmitted by /u/{author}"
+        caption += "\n\n"
+        if summary:
+            caption += f"{summary.strip()}"
         if content:
-            caption += f"\n\n{content[:4000]}"
+            caption += f"\n{content[:4000]}"
             caption += f"\n\n*Link:* {url}"
+        else:
+            caption += f"*Link:* {url}"
 
         expanded_chat = []
         for chat in chats:

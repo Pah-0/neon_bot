@@ -2,6 +2,7 @@ import asyncio
 import html
 import logging
 import os
+import re
 import time
 import urllib.parse
 from random import shuffle, uniform
@@ -28,6 +29,8 @@ ARCTIC_SHIFT_API = "https://arctic-shift.photon-reddit.com/api/posts/search"
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
 }
+
+VIDEO_RE = re.compile(r"https?://v\.redd\.it/([a-z0-9]+)")
 
 
 def _host_lock(host: str) -> asyncio.Lock:
@@ -64,9 +67,9 @@ async def _backoff_sleep(title: str, delay: float | None = None):
     if delay is None:
         delay = min(BASE_BACKOFF * (2 ** (state["count"] - 1)), MAX_BACKOFF)
         delay += uniform(0, delay * 0.1)
-    _log_.info(f"Reddit feed '{title}' backing off {
-        delay:.1f}s (attempt {
-        state['count']})")
+    _log_.info(
+        f"Reddit feed '{title}' backing off {delay:.1f}s (attempt {state['count']})"
+    )
     await asyncio.sleep(delay)
 
 
@@ -95,13 +98,11 @@ async def _fetch_subreddit_posts(subreddit: str, limit: int = 5):
                         await _backoff_sleep(subreddit)
                         return None
                     if resp.status >= 500:
-                        _log_.info(f"Reddit feed '{subreddit}' returned {
-                            resp.status}")
+                        _log_.info(f"Reddit feed '{subreddit}' returned {resp.status}")
                         await _backoff_sleep(subreddit)
                         return None
                     if resp.status >= 400:
-                        _log_.error(f"Reddit feed '{subreddit}' returned {
-                            resp.status}")
+                        _log_.error(f"Reddit feed '{subreddit}' returned {resp.status}")
                         return None
                     data = await resp.json()
         except Exception as e:
@@ -341,6 +342,11 @@ def get_pic_url(post: dict) -> tuple[list | None, str | None]:
             video_url = dash
         elif hls:
             video_url = hls
+        # Fallback: the URL itself points to v.redd.it (is_video=false but v.redd.it domain)
+        if not video_url:
+            vm = VIDEO_RE.search(url)
+            if vm:
+                video_url = f"https://v.redd.it/{vm.group(1)}"
 
     # If not a video, collect image URLs
     if not is_video and "v.redd.it" not in domain:
