@@ -236,10 +236,7 @@ async def reddit_monitor():
         _log_.info("No active reddit feed\nReddit Monitor has been paused!")
         return
     if not conf.RSS_CHAT and not any(
-        chat
-        for _, data in active_items
-        for chat in data.get("chat", [])
-        if chat
+        chat for _, data in active_items for chat in data.get("chat", []) if chat
     ):
         reddit_scheduler.pause()
         _log_.info("No Reddit destination configured; monitor paused.")
