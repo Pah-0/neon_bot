@@ -169,8 +169,8 @@ async def _backoff_sleep(title: str, delay: float | None = None):
         delay = min(BASE_BACKOFF * (2 ** (state["count"] - 1)), MAX_BACKOFF)
         delay += uniform(0, delay * 0.1)
     _log_.info(f"Reddit feed '{title}' backing off {
-            delay:.1f}s (attempt {
-            state['count']})")
+        delay:.1f}s (attempt {
+        state['count']})")
     await asyncio.sleep(delay)
 
 
@@ -200,12 +200,12 @@ async def _fetch_subreddit_posts(subreddit: str, limit: int = 5):
                         return None
                     if resp.status >= 500:
                         _log_.info(f"Reddit feed '{subreddit}' returned {
-                                resp.status}")
+                            resp.status}")
                         await _backoff_sleep(subreddit)
                         return None
                     if resp.status >= 400:
                         _log_.error(f"Reddit feed '{subreddit}' returned {
-                                resp.status}")
+                            resp.status}")
                         return None
                     data = await resp.json()
         except Exception as e:
