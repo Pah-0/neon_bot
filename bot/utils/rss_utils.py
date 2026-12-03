@@ -224,11 +224,15 @@ async def process_feed(title: str, data: dict):
 
                 parse = True
                 for flist in data["inf"]:
+                    if not flist:
+                        continue
                     if all(x not in item_title.lower() for x in flist):
                         parse = False
                         feed_count += 1
                         break
                 for flist in data["exf"]:
+                    if not flist:
+                        continue
                     if any(x in item_title.lower() for x in flist):
                         parse = False
                         feed_count += 1
