@@ -756,18 +756,21 @@ def _strip_tracker_params(url: str) -> str:
     from urllib.parse import unquote_plus, urlsplit, urlunsplit
 
     TRACKER_PARAMS = {
-        "ref",
-        "trk",
-        "aff_fcid",
-        "aff_fsk",
-        "aff_platform",
-        "aff_short_key",
-        "aff_trace_key",
-        "yclid",
-        "si",
-        "feature",
-        "gclid",
-        "fbclid",
+        # Common trackers clean_links may miss
+        "ref", "trk", "aff_fcid", "aff_fsk", "aff_platform",
+        "aff_short_key", "aff_trace_key", "yclid", "si", "feature",
+        "gclid", "fbclid",
+        # UTM params (clean_links globalRules should catch but be safe)
+        "utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term",
+        # TikTok/WhatsApp share tracking
+        "_r", "u_code", "preview_pb", "sharer_language", "_d", "share_item_id",
+        "source", "timestamp", "user_id", "sec_user_id", "social_share_type",
+        "share_iid", "share_link_id", "share_app_id", "ugbiz_name", "ug_btm",
+        "sp_root_share_link_id", "link_reflow_popup_iteration_sharer",
+        "panel_source_v2", "share_enter_from", "item_author_type",
+        "enable_checksum", "sp_level", "sp_root_u", "sp_root_d",
+        # Generic share/social params
+        "share_id", "share_token", "share_via", "shared_from",
     }
     try:
         parts = urlsplit(url)
