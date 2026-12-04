@@ -33,9 +33,10 @@ def _host_lock(host: str) -> asyncio.Lock:
     return lock
 
 
-# Tracks consecutive transient failures per feed so we can back off instead
-# of hammering a feed that's erroring. Deliberately in-memory only.
+# Tracks per-feed retry deadlines so failures don't sleep inside the RSS job.
 _error_state: dict[str, dict] = {}
+_retry_tasks: dict[str, asyncio.Task] = {}
+_feed_locks: dict[str, asyncio.Lock] = {}
 
 BASE_BACKOFF = 5
 MAX_BACKOFF = 300
@@ -53,11 +54,10 @@ def _is_transient_error(exc: Exception | None) -> bool:
     )
 
 
-async def _backoff_sleep(title: str, delay: float | None = None):
+def _schedule_backoff(title: str, data: dict, delay: float | None = None):
     """
-    Sleep before this feed is touched again. If `delay` isn't given,
-    computes an exponential backoff (with jitter) from this feed's
-    consecutive-failure count.
+    Defer this feed without holding up the shared RSS monitor. If `delay`
+    isn't given, compute exponential backoff with jitter.
     """
     state = _error_state.setdefault(title, {"count": 0})
     state["count"] += 1
@@ -65,17 +65,35 @@ async def _backoff_sleep(title: str, delay: float | None = None):
         delay = min(BASE_BACKOFF * (2 ** (state["count"] - 1)), MAX_BACKOFF)
         # Jitter so feeds don't all retry in lockstep
         delay += uniform(0, delay * 0.1)
-    _log_.info(f"Feed '{title}' backing off {
-        delay:.1f}s (attempt {
-        state['count']})")
-    await asyncio.sleep(delay)
+    state["retry_at"] = time.monotonic() + delay
+    token = object()
+    state["token"] = token
+    previous = _retry_tasks.get(title)
+    if previous and previous is not asyncio.current_task():
+        previous.cancel()
+    _retry_tasks[title] = asyncio.create_task(
+        _retry_feed_after(title, data, delay, token)
+    )
+    _log_.info(
+        f"Feed '{title}' backing off {delay:.1f}s (attempt {state['count']})"
+    )
+
+
+def _backoff_active(title: str) -> bool:
+    state = _error_state.get(title)
+    return bool(state and time.monotonic() < state.get("retry_at", 0))
 
 
 def _reset_backoff(title: str):
     _error_state.pop(title, None)
+    task = _retry_tasks.get(title)
+    if task is not asyncio.current_task():
+        _retry_tasks.pop(title, None)
+    if task and task is not asyncio.current_task():
+        task.cancel()
 
 
-async def _fetch_feed(title: str, link: str, retried=False):
+async def _fetch_feed(title: str, link: str, data: dict):
     """
     Fetch and parse a feed directly using feedparser inside an asyncio thread.
     Returns a feedparser dict or None if fetching failed.
@@ -93,7 +111,7 @@ async def _fetch_feed(title: str, link: str, retried=False):
             rss_d = await asyncio.to_thread(feedparse, link)
         except Exception as e:
             _log_.error(f"Error fetching feed '{title}': {e}")
-            await _backoff_sleep(title)
+            _schedule_backoff(title, data)
             return None
         finally:
             _host_last_request[host] = time.monotonic()
@@ -102,14 +120,12 @@ async def _fetch_feed(title: str, link: str, retried=False):
 
     if status == 429:
         _log_.info(f"Feed '{title}' rate limited (429)")
-        await _backoff_sleep(title)
-        if not retried:
-            return await _fetch_feed(title, link, True)
+        _schedule_backoff(title, data)
         return None
 
     if status >= 500:
         _log_.info(f"Feed '{title}' returned {status}")
-        await _backoff_sleep(title)
+        _schedule_backoff(title, data)
         return None
 
     if status >= 400:
@@ -169,13 +185,52 @@ async def rss_monitor():
         bot.rss_ran_once = True
 
 
-async def process_feed(title: str, data: dict):
+async def _retry_feed_after(title: str, data: dict, delay: float, token):
+    try:
+        await asyncio.sleep(delay)
+        state = _error_state.get(title)
+        if not state or state.get("token") is not token:
+            return
+        if bot.rss_dict.get(title) is not data or data.get("paused"):
+            _reset_backoff(title)
+            return
+        try:
+            await process_feed(title, data, retry_token=token)
+        except Exception as e:
+            if _is_transient_error(e):
+                _schedule_backoff(title, data)
+            else:
+                _log_.error(
+                    f"{e} - Feed Name: {title} - Feed Link: {data['link']}"
+                )
+    finally:
+        if _retry_tasks.get(title) is asyncio.current_task():
+            _retry_tasks.pop(title, None)
+
+
+async def process_feed(title: str, data: dict, retry_token=None):
+    """Serialize regular polls and one-shot retries for each feed."""
+    lock = _feed_locks.setdefault(title, asyncio.Lock())
+    async with lock:
+        if bot.rss_dict.get(title) is not data or data.get("paused"):
+            _reset_backoff(title)
+            return
+        state = _error_state.get(title)
+        if retry_token is not None:
+            if not state or state.get("token") is not retry_token:
+                return
+        elif title in _retry_tasks or _backoff_active(title):
+            return
+        await _process_feed(title, data)
+
+
+async def _process_feed(title: str, data: dict):
     """
     Fetch and process a single RSS feed. Bounded by a semaphore so it
     doesn't overload resources.
     """
     async with _semaphore:
-        rss_d = await _fetch_feed(title, data["link"])
+        rss_d = await _fetch_feed(title, data["link"], data)
         if rss_d is None:
             return
 
@@ -270,7 +325,7 @@ async def process_feed(title: str, data: dict):
 
         except Exception as e:
             if _is_transient_error(e):
-                await _backoff_sleep(title)
+                _schedule_backoff(title, data)
             else:
                 _log_.error(f"{e} - Feed Name: {title} - Feed Link: {data['link']}")
 
