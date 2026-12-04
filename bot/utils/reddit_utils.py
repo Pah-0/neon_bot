@@ -5,7 +5,8 @@ import os
 import time
 import urllib.parse
 import xml.etree.ElementTree as ET
-from random import shuffle, uniform
+from collections import deque
+from random import uniform
 
 import aiofiles
 import aiohttp
@@ -25,6 +26,8 @@ _semaphore = asyncio.Semaphore(_CONCURRENCY)
 _HOST_MIN_INTERVAL = getattr(conf, "REDDIT_HOST_MIN_INTERVAL", 15.0)
 _host_locks: dict[str, asyncio.Lock] = {}
 _host_last_request: dict[str, float] = {}
+_reddit_feed_queue: deque[str] = deque()
+_reddit_seen_this_run: set[str] = set()
 
 ARCTIC_SHIFT_API = "https://arctic-shift.photon-reddit.com/api/posts/search"
 HEADERS = {
@@ -242,21 +245,24 @@ async def reddit_monitor():
         _log_.info("No Reddit destination configured; monitor paused.")
         return
 
-    shuffle(active_items)
-
-    results = await asyncio.gather(
-        *(process_reddit_feed(title, data) for title, data in active_items),
-        return_exceptions=True,
+    active_by_title = dict(active_items)
+    active_titles = set(active_by_title)
+    _reddit_feed_queue.extend(
+        title for title in active_by_title if title not in _reddit_feed_queue
     )
+    _reddit_feed_queue_copy = deque(
+        title for title in _reddit_feed_queue if title in active_titles
+    )
+    _reddit_feed_queue.clear()
+    _reddit_feed_queue.extend(_reddit_feed_queue_copy)
 
-    for (title, data), result in zip(active_items, results):
-        if isinstance(result, Exception):
-            _log_.error(
-                f"{result} - Feed Name: {title} - Feed Link: {data['subreddit']}"
-            )
-
-    if not bot.reddit_ran_once:
-        bot.reddit_ran_once = True
+    title = _reddit_feed_queue.popleft()
+    _reddit_feed_queue.append(title)
+    data = active_by_title[title]
+    try:
+        await process_reddit_feed(title, data)
+    except Exception as e:
+        _log_.error(f"{e} - Feed Name: {title} - Feed Link: {data['subreddit']}")
 
 
 async def process_reddit_feed(title: str, data: dict):
@@ -283,8 +289,9 @@ async def process_reddit_feed(title: str, data: dict):
             ):
                 return
 
-            if not bot.reddit_ran_once:
+            if title not in _reddit_seen_this_run:
                 data["allow_rss_spam"] = True
+                _reddit_seen_this_run.add(title)
 
             feed_count = 0
             feed_list = []
@@ -524,7 +531,7 @@ def get_pic_url(post: dict, depth: int = 0) -> tuple[list | None, str | None]:
 
 def schedule_reddit():
     addjob(
-        300,
+        60,
         reddit_monitor,
         id="reddit",
         name="Reddit",

@@ -531,6 +531,12 @@ async def reddit_sub(event, args, client):
         "force_new": bool(arg.new),
     }
     await save2db2(bot.reddit_dict, "reddit")
+    if not arg.p:
+        if reddit_scheduler.state == 2:
+            reddit_scheduler.resume()
+        elif not reddit_scheduler.running:
+            schedule_reddit()
+            reddit_scheduler.start()
     msg = "*Subscribed!*"
     msg += f"\n*Title:* {title}"
     msg += f"\n*Subreddit:* {subreddit}"
