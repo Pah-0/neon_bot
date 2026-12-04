@@ -326,9 +326,7 @@ async def send_after_delay(key: tuple):
     await asyncio.sleep(MERGE_DELAY)
     log_chat, action, user, detail = key
     groups = ", ".join(
-        f"*{name.strip()}*"
-        for name in _pending.pop(key, [])
-        if name and name.strip()
+        f"*{name.strip()}*" for name in _pending.pop(key, []) if name and name.strip()
     )
     if action == "join":
         line = f"➕ @{user} joined {groups}" + (f" ({detail})" if detail else "")
