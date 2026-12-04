@@ -294,7 +294,6 @@ async def process_reddit_feed(title: str, data: dict):
                     item_title = post["title"]
                     author = post.get("author")
                     url = f"https://reddit.com{post['permalink']}"
-                    get_pic_url(post)
                     content = post.get("selftext", "")
                     summary = content[:500] if content else ""
 
@@ -452,13 +451,19 @@ async def _send_video_post(feed_: dict, data: dict):
             os.remove(local_file)
 
 
-def get_pic_url(post: dict) -> tuple[list | None, str | None]:
+def get_pic_url(post: dict, depth: int = 0) -> tuple[list | None, str | None]:
     """
     Return (image_urls, video_url_or_None).
     If the post is a video (v.redd.it / is_video), video_url is set.
     Otherwise video_url is None and pics contains image URLs.
-    Handles single images, previews, and gallery posts.
+    Handles single images, previews, galleries and crossposts.
     """
+    if depth < 3:
+        for parent in post.get("crosspost_parent_list") or []:
+            pics, video_url = get_pic_url(parent, depth + 1)
+            if pics or video_url:
+                return pics, video_url
+
     pics = []
     video_url = None
     is_video = post.get("is_video", False)

@@ -319,7 +319,9 @@ def format_reddit_text(text: str) -> str:
     """Convert common Reddit Markdown escapes/formatting to WhatsApp text."""
     text = html.unescape(text or "")
     text = re.sub(r"\\([\\`*_{}\[\]()#+.!|>~-])", r"\1", text)
+    text = re.sub(r"(?<!\*)\*(?!\*)([^*\n]+?)\*(?!\*)", r"_\1_", text)
     text = re.sub(r"\*\*(.+?)\*\*", r"*\1*", text, flags=re.DOTALL)
+    text = re.sub(r"~~(.+?)~~", r"~\1~", text, flags=re.DOTALL)
     return re.sub(r"\[([^\]]+)\]\((https?://[^)]+)\)", r"\1 (\2)", text)
 
 
