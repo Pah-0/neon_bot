@@ -74,9 +74,7 @@ def _schedule_backoff(title: str, data: dict, delay: float | None = None):
     _retry_tasks[title] = asyncio.create_task(
         _retry_feed_after(title, data, delay, token)
     )
-    _log_.info(
-        f"Feed '{title}' backing off {delay:.1f}s (attempt {state['count']})"
-    )
+    _log_.info(f"Feed '{title}' backing off {delay:.1f}s (attempt {state['count']})")
 
 
 def _backoff_active(title: str) -> bool:
@@ -200,9 +198,7 @@ async def _retry_feed_after(title: str, data: dict, delay: float, token):
             if _is_transient_error(e):
                 _schedule_backoff(title, data)
             else:
-                _log_.error(
-                    f"{e} - Feed Name: {title} - Feed Link: {data['link']}"
-                )
+                _log_.error(f"{e} - Feed Name: {title} - Feed Link: {data['link']}")
     finally:
         if _retry_tasks.get(title) is asyncio.current_task():
             _retry_tasks.pop(title, None)
