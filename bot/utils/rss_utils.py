@@ -75,8 +75,8 @@ def _schedule_backoff(title: str, data: dict, delay: float | None = None):
         _retry_feed_after(title, data, delay, token)
     )
     _log_.info(f"Feed '{title}' backing off {
-            delay:.1f}s (attempt {
-            state['count']})")
+        delay:.1f}s (attempt {
+        state['count']})")
 
 
 def _backoff_active(title: str) -> bool:
