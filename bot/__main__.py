@@ -1,5 +1,6 @@
 from neonize.aioze.events import CallEndedEv, CallPlaybackFinishedEv
 
+from . import asyncio  # noqa  # pylint: disable=unused-import
 from . import (
     LOGS,
     ConnectedEv,
@@ -10,7 +11,6 @@ from . import (
     MessageEv,
     NewAClient,
     PairStatusEv,
-    asyncio,  # noqa  # pylint: disable=unused-import
     bot,
     conf,
     sys,
