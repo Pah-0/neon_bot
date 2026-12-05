@@ -42,6 +42,7 @@ services:
     environment:
       <<: *neon-bot-environment
       POSTGRES_HOST: ${POSTGRES_HOST:-postgres}
+      POSTGRES_SSLMODE: ${POSTGRES_SSLMODE:-disable}
     depends_on:
       postgres:
         condition: service_healthy
@@ -55,7 +56,7 @@ services:
     profiles: ["sqlite"]
 
   postgres:
-    image: postgres:16-alpine
+    image: postgres:19-alpine
     container_name: neon-postgres
     restart: unless-stopped
     profiles: ["postgres"]
@@ -64,7 +65,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-neon}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-neon}
     volumes:
-      - postgres_data:/var/lib/postgresql
+      - postgres_data_19:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-neon} -d ${POSTGRES_DB:-neon}"]
       interval: 10s
@@ -72,4 +73,4 @@ services:
       retries: 5
 
 volumes:
-  postgres_data:
+  postgres_data_19:

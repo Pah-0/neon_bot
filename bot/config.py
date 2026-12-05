@@ -73,8 +73,10 @@ class Config:
                 pg_pass = config("POSTGRES_PASSWORD", default="neon")
                 pg_db = config("POSTGRES_DB", default="neon")
                 pg_port = config("POSTGRES_PORT", default="5432")
+                pg_sslmode = config("POSTGRES_SSLMODE", default="require")
                 self.WA_DB = (
                     f"postgresql://{pg_user}:{pg_pass}@{pg_host}:{pg_port}/{pg_db}"
+                    f"?sslmode={pg_sslmode}"
                 )
             else:
                 self.WA_DB = config("WA_DB", default="db.sqlite3")

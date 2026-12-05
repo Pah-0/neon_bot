@@ -171,7 +171,15 @@ async def on_startup():
         async with engine.begin() as conn:
             await conn.run_sync(sql_base.metadata.create_all)
         await migrate_msg_store()
+        LOGS.info("Waiting for the WhatsApp connection...")
         while not bot.is_connected:
+            connect_task = bot.client.connect_task
+            if connect_task is not None and connect_task.done():
+                await connect_task
+                if not bot.is_connected:
+                    raise RuntimeError(
+                        "Neonize stopped before reporting a WhatsApp connection"
+                    )
             await asyncio.sleep(1)
         await update_owner_lid()
         scheduler.start()
@@ -193,3 +201,4 @@ async def on_startup():
         LOGS.info("Bot has started.")
     except Exception:
         await logger(Exception)
+        raise

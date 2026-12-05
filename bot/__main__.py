@@ -1,6 +1,5 @@
 from neonize.aioze.events import CallEndedEv, CallPlaybackFinishedEv
 
-from . import asyncio  # noqa  # pylint: disable=unused-import
 from . import (
     LOGS,
     ConnectedEv,
@@ -11,6 +10,7 @@ from . import (
     MessageEv,
     NewAClient,
     PairStatusEv,
+    asyncio,  # noqa  # pylint: disable=unused-import
     bot,
     conf,
     sys,
@@ -659,7 +659,7 @@ async def start_bot():
     except Exception:
         LOGS.critical(traceback.format_exc())
         LOGS.critical("Cannot recover from error, exiting…")
-        exit()
+        sys.exit(1)
 
 
 asyncio.run(start_bot())
