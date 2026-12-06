@@ -56,9 +56,11 @@ async def _own_picture_url(me):
     preview/non-preview variants fail differently, so try the combinations.
     """
     from neonize.proto.Neonize_pb2 import GetProfilePictureParams
+    from neonize.utils import JIDToNonAD
 
     error = None
-    own_jids = [j for j in (getattr(me, "LID", None), me.JID) if j]
+    # AD-JIDs have no avatar and are rejected with 400 by WhatsApp
+    own_jids = [JIDToNonAD(j) for j in (getattr(me, "LID", None), me.JID) if j]
     for preview in (True, False):
         params = GetProfilePictureParams(Preview=preview)
         for own_jid in own_jids:
