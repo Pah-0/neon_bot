@@ -170,6 +170,7 @@ cython_debug/
 
 # cookies
 .cookies.txt
+/cookies.txt
 
 # weights
 weights

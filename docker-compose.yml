@@ -20,6 +20,15 @@ x-neon-bot: &neon-bot
     - ./bot/sessions:/bot/bot/sessions
     - ./bot/database:/bot/bot/database
     - ./logs:/bot/logs
+    # Netscape cookies for yt-dlp/browser logins; create the file once with
+    # `touch cookies.txt`. Refreshed cookies are written back to it.
+    # create_host_path: false keeps compose from creating an empty *directory*
+    # here, which the bot can't read as a cookie file.
+    - type: bind
+      source: ./cookies.txt
+      target: /bot/.cookies.txt
+      bind:
+        create_host_path: false
   # Uncomment if using local upscaling with GPU
   # deploy:
   #   resources:
