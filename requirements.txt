@@ -33,7 +33,7 @@ zendriver
 git+https://github.com/Pah-0/neonize@0.3.13.5-1
 git+https://github.com/Pah-0/python-anilist
 git+https://github.com/biggestsonicfan/yt-dlp-community-plugin
-objection_engine[languages] @ git+https://github.com/Pah-0/objection_engine@v3.5.2
+objection_engine[languages] @ git+https://github.com/Pah-0/objection_engine@v3.5.3
 #Snyk pins 
 certifi>=2023.7.22 # not directly required, pinned by Snyk to avoid a vulnerability
 dnspython>=2.6.0rc1 # not directly required, pinned by Snyk to avoid a vulnerability
