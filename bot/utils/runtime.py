@@ -1,9 +1,11 @@
 from bot.config import bot
 from bot.utils.msg_rank import save_msg_ranking
 from bot.utils.msg_store import flush_messages
+from bot.utils.status_utils import stop_status_server
 
 
 async def shutdown_services():
+    await stop_status_server()
     await bot.client.disconnect()
     await bot.requests.close()
     bot.stop_back_up = True

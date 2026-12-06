@@ -59,6 +59,9 @@ class Config:
                 default="",
             )
             self.RSS_DELAY = config("RSS_DELAY", default=60, cast=int)
+            status_port = config("STATUS_API_PORT", default="")
+            self.STATUS_API_PORT = int(status_port) if status_port else None
+            self.STATUS_API_HOST = config("STATUS_API_HOST", default="0.0.0.0")
             owner: str = config(
                 "OWNER",
                 default="",
@@ -132,6 +135,7 @@ class Runtime_Config:
         self.rss_dict = {}
         self.rss_ran_once = False
         self.reddit_dict = {}
+        self.status_runner = None
         self.stop_back_up = False
         self.user_dict = {}
         self.werewolf_stats = {}

@@ -185,3 +185,6 @@ weights
 
 # update/restart commands already acted on
 .handled_restarts
+
+# status-site build output
+status-site/status-site

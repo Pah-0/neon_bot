@@ -15,6 +15,7 @@ from bot.utils.msg_store import auto_clean_msg, auto_save_msg, engine, migrate_m
 from bot.utils.msg_utils import send_presence
 from bot.utils.os_utils import PR_RESULT_FILE, PR_STATE_FILE, enshell
 from bot.utils.rss_utils import scheduler
+from bot.utils.status_utils import start_status_server
 from bot.utils.runtime import shutdown_services
 from bot.workers.auto.reminder import reschedule_all
 from bot.workers.auto.reminder import scheduler as reminder_scheduler
@@ -171,6 +172,7 @@ async def on_startup():
         async with engine.begin() as conn:
             await conn.run_sync(sql_base.metadata.create_all)
         await migrate_msg_store()
+        await start_status_server()
         LOGS.info("Waiting for the WhatsApp connection...")
         while not bot.is_connected:
             connect_task = bot.client.connect_task

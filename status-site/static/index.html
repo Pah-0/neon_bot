@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0a0f1c">
+<title>Bot status</title>
+<style>
+  :root {
+    --bg: #0a0f1c;
+    --card: rgba(255, 255, 255, 0.045);
+    --line: rgba(255, 255, 255, 0.09);
+    --text: #e8edf7;
+    --muted: #8b97b0;
+    --accent: #34d399;
+    --accent-soft: rgba(52, 211, 153, 0.14);
+    --down: #f87171;
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body { height: 100%; }
+
+  body {
+    margin: 0;
+    display: grid;
+    place-items: center;
+    padding: 24px;
+    background: var(--bg);
+    color: var(--text);
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
+  }
+
+  /* soft drifting glows */
+  .glow {
+    position: fixed;
+    border-radius: 50%;
+    filter: blur(90px);
+    opacity: 0.5;
+    pointer-events: none;
+    z-index: 0;
+  }
+  .glow.a {
+    width: 46vmax; height: 46vmax; left: -16vmax; top: -18vmax;
+    background: radial-gradient(circle, #1f6feb 0%, transparent 65%);
+    animation: drift 22s ease-in-out infinite alternate;
+  }
+  .glow.b {
+    width: 40vmax; height: 40vmax; right: -14vmax; bottom: -16vmax;
+    background: radial-gradient(circle, #0f9d76 0%, transparent 65%);
+    animation: drift 26s ease-in-out infinite alternate-reverse;
+  }
+  @keyframes drift {
+    from { transform: translate3d(0, 0, 0) scale(1); }
+    to   { transform: translate3d(6vmax, 4vmax, 0) scale(1.12); }
+  }
+
+  .card {
+    position: relative;
+    z-index: 1;
+    width: min(560px, 100%);
+    padding: 30px 30px 22px;
+    border-radius: 26px;
+    background: var(--card);
+    border: 1px solid var(--line);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    box-shadow: 0 30px 80px rgba(0, 0, 0, 0.45);
+    animation: rise 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  }
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(14px); }
+    to   { opacity: 1; transform: none; }
+  }
+
+  .who {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    margin-bottom: 26px;
+  }
+
+  /* avatar + halo */
+  .avatar-wrap { position: relative; flex: none; }
+  .avatar {
+    width: 68px; height: 68px;
+    border-radius: 50%;
+    object-fit: cover;
+    display: grid;
+    place-items: center;
+    background: linear-gradient(140deg, #1b2740, #111a2c);
+    border: 1px solid var(--line);
+    color: var(--muted);
+    font-size: 26px;
+    font-weight: 600;
+    letter-spacing: 0.5px;
+    overflow: hidden;
+  }
+  .avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .halo {
+    position: absolute;
+    inset: -5px;
+    border-radius: 50%;
+    border: 2px solid transparent;
+    background: conic-gradient(from 0deg, var(--accent), #38bdf8, #a78bfa, var(--accent)) border-box;
+    -webkit-mask: linear-gradient(#000 0 0) padding-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+            mask-composite: exclude;
+    opacity: 0.85;
+    animation: spin 9s linear infinite;
+  }
+  .avatar-wrap.offline .halo { opacity: 0.25; animation-play-state: paused; }
+  @keyframes spin { to { transform: rotate(1turn); } }
+
+  .name {
+    font-size: 20px;
+    font-weight: 650;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+  }
+  .sub {
+    color: var(--muted);
+    font-size: 13px;
+    margin-top: 4px;
+  }
+
+  .pill {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 13px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    background: var(--accent-soft);
+    color: var(--accent);
+    border: 1px solid rgba(52, 211, 153, 0.25);
+    white-space: nowrap;
+  }
+  .pill.offline {
+    background: rgba(248, 113, 113, 0.12);
+    color: var(--down);
+    border-color: rgba(248, 113, 113, 0.28);
+  }
+  .dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: currentColor;
+    box-shadow: 0 0 0 0 currentColor;
+    animation: pulse 2s infinite;
+  }
+  .pill.offline .dot { animation: none; }
+  @keyframes pulse {
+    0%   { box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.55); }
+    70%  { box-shadow: 0 0 0 9px rgba(52, 211, 153, 0); }
+    100% { box-shadow: 0 0 0 0 rgba(52, 211, 153, 0); }
+  }
+
+  .label {
+    font-size: 11px;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  .uptime {
+    margin: 6px 0 2px;
+    font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
+    font-size: clamp(30px, 7.5vw, 46px);
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.1;
+    background: linear-gradient(100deg, #ffffff 10%, #9fe8c9 55%, #7dd3fc 100%);
+    -webkit-background-clip: text;
+            background-clip: text;
+    color: transparent;
+  }
+  .since { color: var(--muted); font-size: 13px; }
+
+  .divider {
+    height: 1px;
+    margin: 22px 0 16px;
+    background: linear-gradient(90deg, transparent, var(--line), transparent);
+  }
+
+  .meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 7px 11px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid var(--line);
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .chip b {
+    color: var(--text);
+    font-weight: 600;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+
+  .foot {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    margin-top: 18px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .foot .live::before {
+    content: "";
+    display: inline-block;
+    width: 6px; height: 6px;
+    margin-right: 7px;
+    border-radius: 50%;
+    background: var(--accent);
+    vertical-align: 1px;
+  }
+  .foot.stale .live::before { background: var(--down); }
+
+  @media (max-width: 420px) {
+    .card { padding: 24px 20px 18px; border-radius: 22px; }
+    .avatar { width: 58px; height: 58px; }
+    .pill { font-size: 11px; padding: 6px 10px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * { animation: none !important; }
+  }
+</style>
+</head>
+<body>
+  <div class="glow a"></div>
+  <div class="glow b"></div>
+
+  <main class="card">
+    <div class="who">
+      <div class="avatar-wrap" id="avatar-wrap">
+        <div class="halo"></div>
+        <div class="avatar" id="avatar">··</div>
+      </div>
+      <div>
+        <div class="name" id="pushname">Connecting…</div>
+        <div class="sub">WhatsApp bot</div>
+      </div>
+      <span class="pill offline" id="pill"><span class="dot"></span><span id="pill-text">Offline</span></span>
+    </div>
+
+    <div class="label">Uptime</div>
+    <div class="uptime" id="uptime">—</div>
+    <div class="since" id="since">&nbsp;</div>
+
+    <div class="divider"></div>
+
+    <div class="meta">
+      <span class="chip">version <b id="version">—</b></span>
+      <span class="chip">branch <b id="branch">—</b></span>
+      <span class="chip">pid <b id="pid">—</b></span>
+    </div>
+
+    <div class="foot" id="foot">
+      <span class="live" id="live">checking…</span>
+      <span>auto-refresh 10s</span>
+    </div>
+  </main>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const statusUrl = "/api/status";
+  const profileUrl = "/api/profile";
+
+  let startedAt = null;     // ms since epoch, from the bot
+  let baseline = 0;         // uptime_seconds, fallback clock
+  let baselineAt = 0;       // local ms when baseline was taken
+  let lastOk = null;        // local ms of last successful status fetch
+
+  function pad(n, w = 2) { return String(n).padStart(w, "0"); }
+
+  function uptimeText(totalSeconds) {
+    const s = Math.max(0, Math.floor(totalSeconds));
+    const d = Math.floor(s / 86400);
+    const h = Math.floor((s % 86400) / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const sec = s % 60;
+    return d > 0
+      ? `${d}d ${pad(h)}:${pad(m)}:${pad(sec)}`
+      : `${pad(h)}:${pad(m)}:${pad(sec)}`;
+  }
+
+  function tick() {
+    let elapsed;
+    if (startedAt) {
+      elapsed = (Date.now() - startedAt) / 1000;
+    } else if (baselineAt) {
+      elapsed = baseline + (Date.now() - baselineAt) / 1000;
+    } else {
+      return;
+    }
+    $("uptime").textContent = uptimeText(elapsed);
+  }
+
+  function ago(ms) {
+    const s = Math.round((Date.now() - ms) / 1000);
+    if (s < 5) return "just now";
+    if (s < 60) return `${s}s ago`;
+    if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+    return `${Math.floor(s / 3600)}h ago`;
+  }
+
+  function setOnline(online) {
+    const pill = $("pill");
+    pill.classList.toggle("offline", !online);
+    $("pill-text").textContent = online ? "Online" : "Offline";
+    $("avatar-wrap").classList.toggle("offline", !online);
+  }
+
+  function setFoot(ok) {
+    const foot = $("foot");
+    foot.classList.toggle("stale", !ok);
+    $("live").textContent = ok
+      ? `updated ${lastOk ? ago(lastOk) : "just now"}`
+      : "last check failed";
+  }
+
+  async function loadStatus() {
+    try {
+      const res = await fetch(statusUrl, { cache: "no-store" });
+      const data = await res.json();
+
+      $("version").textContent = data.version || "—";
+      $("branch").textContent = data.branch || "—";
+      $("pid").textContent = data.pid || "—";
+
+      if (data.started_at) {
+        const t = Date.parse(data.started_at);
+        if (!Number.isNaN(t)) startedAt = t;
+      }
+      if (!startedAt && typeof data.uptime_seconds === "number") {
+        baseline = data.uptime_seconds;
+        baselineAt = Date.now();
+      }
+
+      if (data.started_at) {
+        const t = new Date(data.started_at);
+        $("since").textContent = `since ${t.toLocaleString()}`;
+      } else {
+        $("since").textContent = "";
+      }
+
+      const online = Boolean(data.connected && data.ok !== false);
+      setOnline(online);
+      lastOk = online ? Date.now() : null;
+      setFoot(online);
+      tick();
+    } catch (err) {
+      setOnline(false);
+      setFoot(false);
+    }
+  }
+
+  function initials(name) {
+    const parts = String(name || "").trim().split(/\s+/).filter(Boolean);
+    return parts.slice(0, 2).map((p) => p[0].toUpperCase()).join("") || "··";
+  }
+
+  async function loadProfile() {
+    const box = $("avatar");
+    try {
+      const res = await fetch(profileUrl, { cache: "no-store" });
+      const data = await res.json();
+      if (data.pushname) $("pushname").textContent = data.pushname;
+      if (data.picture) {
+        const img = new Image();
+        img.alt = data.pushname || "Profile picture";
+        img.onload = () => { box.replaceChildren(img); };
+        img.src = data.picture;
+      } else {
+        box.textContent = initials(data.pushname);
+      }
+    } catch (err) {
+      box.textContent = initials($("pushname").textContent);
+    }
+  }
+
+  setInterval(tick, 1000);
+  setInterval(loadStatus, 10000);
+  setInterval(() => { if (lastOk) setFoot(true); }, 5000);
+  setInterval(loadProfile, 300000);
+
+  loadStatus();
+  loadProfile();
+</script>
+</body>
+</html>

@@ -64,6 +64,31 @@ services:
       POSTGRES_HOST: ""
     profiles: ["sqlite"]
 
+  # Optional uptime page; proxies the bot's status API. Enable it with
+  # `--profile status` (and STATUS_API_PORT in .env), together with a bot
+  # profile, e.g. `docker compose --profile postgres --profile status up -d`.
+  status-site:
+    profiles: ["status"]
+    build:
+      context: ./status-site
+      dockerfile: Dockerfile
+    container_name: neon-status
+    restart: unless-stopped
+    environment:
+      ADDR: ":8090"
+      BOT_STATUS_URL: "http://neon-bot:${STATUS_API_PORT:-8080}"
+      PROFILE_CACHE_TTL: ${PROFILE_CACHE_TTL:-5m}
+    # Host-local by default: put nginx in front of it. A containerised nginx
+    # can proxy to http://neon-status:8090 over the compose network instead.
+    ports:
+      - "127.0.0.1:${STATUS_PAGE_PORT:-8090}:8090"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8090/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
   postgres:
     image: postgres:19-alpine
     container_name: neon-postgres
