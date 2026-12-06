@@ -2381,7 +2381,7 @@ async def pin_message(event: Event, args: str, client):
     """
     [Owner | Sudo | Admin] Pin a replied message. Group only.
     Arguments:
-        seconds: pin duration [Optional], default 7 days
+        seconds: pin duration in seconds [Optional], default: forever (Always)
     """
     if not event.chat.is_group:
         return await event.react("🚫")
