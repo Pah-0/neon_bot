@@ -245,10 +245,7 @@ class Event(BaseEvent):
             and self.media
             and (
                 self.media.contextInfo.pairedMediaType in SD_PARENTS
-                or (
-                    self.is_view_once
-                    and not (self.media.directPath or self.media.url)
-                )
+                or (self.is_view_once and not (self.media.directPath or self.media.url))
             )
             and (stored := await self._stored_media())
         ):
