@@ -3,6 +3,7 @@
 Meant to sit behind nginx or another reverse proxy; disabled unless
 STATUS_API_PORT is set.
 """
+
 import base64
 import os
 import platform
@@ -65,12 +66,12 @@ async def profile_payload():
                     data = await resp.read()
                     content_type = resp.headers.get("Content-Type", "image/jpeg")
                     picture = (
-                        f"data:{content_type};base64,"
-                        + base64.b64encode(data).decode()
+                        f"data:{content_type};base64," + base64.b64encode(data).decode()
                     )
     except Exception:
         # Hidden or unset picture: the site falls back to initials
-        LOGS.info(f"No profile picture for the status API:\n{traceback.format_exc()}")
+        LOGS.info(f"No profile picture for the status API:\n{
+                traceback.format_exc()}")
     return {"pushname": me.PushName, "picture": picture}
 
 
@@ -110,7 +111,8 @@ async def start_status_server():
         )
     except Exception:
         # A status API must never stop the bot from running
-        LOGS.error(f"Could not start the status API:\n{traceback.format_exc()}")
+        LOGS.error(f"Could not start the status API:\n{
+                traceback.format_exc()}")
 
 
 async def stop_status_server():

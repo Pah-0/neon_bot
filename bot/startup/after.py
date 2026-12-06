@@ -15,8 +15,8 @@ from bot.utils.msg_store import auto_clean_msg, auto_save_msg, engine, migrate_m
 from bot.utils.msg_utils import send_presence
 from bot.utils.os_utils import PR_RESULT_FILE, PR_STATE_FILE, enshell
 from bot.utils.rss_utils import scheduler
-from bot.utils.status_utils import start_status_server
 from bot.utils.runtime import shutdown_services
+from bot.utils.status_utils import start_status_server
 from bot.workers.auto.reminder import reschedule_all
 from bot.workers.auto.reminder import scheduler as reminder_scheduler
 from bot.workers.auto.schedule import reddit_scheduler
