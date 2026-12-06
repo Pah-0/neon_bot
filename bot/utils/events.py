@@ -236,11 +236,20 @@ class Event(BaseEvent):
 
     async def download(self, path: str | None = None) -> bytes | None:
         # The quote of an HD video or image is its SD copy; the stored message
-        # gets the HD copy's media once that arrives (see store_hd_copies)
+        # gets the HD copy's media once that arrives (see store_hd_copies).
+        # WhatsApp likewise strips all media fields (url, directPath, keys)
+        # from quoted view-once messages, leaving only viewOnce: true, so
+        # resolve those from the stored original too.
         if (
             self.is_quoted
             and self.media
-            and self.media.contextInfo.pairedMediaType in SD_PARENTS
+            and (
+                self.media.contextInfo.pairedMediaType in SD_PARENTS
+                or (
+                    self.is_view_once
+                    and not (self.media.directPath or self.media.url)
+                )
+            )
             and (stored := await self._stored_media())
         ):
             return await stored.download(path)
