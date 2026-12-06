@@ -183,9 +183,9 @@ try:
     if (update is not None or switched) and (
         AUPR or requirements_hash() != old_requirements
     ):
-        bashrun(["pip3", "install", "-r", "requirements.txt"])
+        bashrun(["pip3", "install", "--no-cache-dir", "-r", "requirements.txt"])
         if upscale_installed():
-            bashrun(["pip3", "install", "-r", "requirements-upscale.txt"])
+            bashrun(["pip3", "install", "--no-cache-dir", "-r", "requirements-upscale.txt"])
     if update_check.is_file():
         os.remove("update")
 except Exception:

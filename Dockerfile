@@ -48,8 +48,8 @@ COPY . .
 # 5. Install python3 requirements; the local upscaler (torch) only with
 #    --build-arg LOCAL_UPSCALE=true
 ARG LOCAL_UPSCALE=false
-RUN pip3 install -r requirements.txt && \
-    if [ "$LOCAL_UPSCALE" = "true" ]; then pip3 install -r requirements-upscale.txt; fi
+RUN pip3 install --no-cache-dir -r requirements.txt && \
+    if [ "$LOCAL_UPSCALE" = "true" ]; then pip3 install --no-cache-dir -r requirements-upscale.txt; fi
 
 # 6. cleanup
 RUN dnf -qq -y history undo last && dnf clean all
