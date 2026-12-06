@@ -56,6 +56,7 @@ from neonize.proto.Neonize_pb2 import Message as base_msg
 from neonize.proto.Neonize_pb2 import MessageInfo as base_msg_info
 from neonize.proto.Neonize_pb2 import MessageSource as base_msg_source
 from neonize.proto.Neonize_pb2 import SendResponse
+from neonize.proto.waCompanionReg.WAWebProtobufsCompanionReg_pb2 import DeviceProps
 from neonize.proto.waE2E.WAWebProtobufsE2E_pb2 import (
     AudioMessage,
     ContactMessage,
@@ -149,4 +150,12 @@ bot.local_upscale = find_spec("RealESRGAN") is not None
 bot.disable_cic = conf.DISABLE_CIP or not bot.local_upscale
 bot.tgp_client = TelegraphPoster(use_api=True, telegraph_api_url=conf.TELEGRAPH_API)
 
-bot.client = NewAClient(conf.WA_DB, enable_calls=conf.ENABLE_CALLS)
+bot.client = NewAClient(
+    conf.WA_DB,
+    enable_calls=conf.ENABLE_CALLS,
+    props=(
+        DeviceProps(os="13", platformType=DeviceProps.ANDROID_PHONE)
+        if conf.FORCE_ANDROID_CLIENT
+        else None
+    ),
+)

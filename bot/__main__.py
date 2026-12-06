@@ -1,4 +1,5 @@
 from neonize.aioze.events import CallEndedEv, CallPlaybackFinishedEv
+from neonize.utils.enum import ClientType
 
 from . import asyncio  # noqa  # pylint: disable=unused-import
 from . import (
@@ -651,7 +652,9 @@ async def start_bot():
         payload = b""
         if conf.PH_NUMBER:
             payload = bot.client.prepare_pair_phone_payload(
-                conf.PH_NUMBER, show_push_notification=True
+                conf.PH_NUMBER,
+                show_push_notification=True,
+                client_type=ClientType.ANDROID if conf.FORCE_ANDROID_CLIENT else None,
             )
         await bot.client.connect(payload)
         await on_startup()
