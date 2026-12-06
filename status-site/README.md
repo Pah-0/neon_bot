@@ -52,11 +52,19 @@ over the compose network instead.
 
 ## nginx
 
-```nginx
-location / {
-    proxy_pass http://127.0.0.1:8090;
-    proxy_set_header Host $host;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    proxy_set_header X-Forwarded-Proto $scheme;
-}
+`nginx.conf` is a ready site config for a host nginx in front of the page
+(`127.0.0.1:8090`), using `qiqi.status.pah-0.online` as the server name:
+
+```bash
+sudo cp status-site/nginx.conf /etc/nginx/sites-available/status-site
+sudo ln -s /etc/nginx/sites-available/status-site /etc/nginx/sites-enabled/
+sudo nginx -t && sudo systemctl reload nginx
 ```
+
+Point a DNS `A` record (`qiqi.status` → server IP) at the host first, then add
+the certificate:
+
+```bash
+sudo certbot --nginx -d qiqi.status.pah-0.online --redirect
+```
+

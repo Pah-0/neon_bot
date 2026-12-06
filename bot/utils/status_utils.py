@@ -49,17 +49,38 @@ async def status_handler(_request):
     return web.json_response(status_payload())
 
 
+async def _own_picture_url(me):
+    """One of the bot's own profile picture URLs, or None.
+
+    Own accounts can be addressed by LID or phone-number JID, and the
+    preview/non-preview variants fail differently, so try the combinations.
+    """
+    from neonize.proto.Neonize_pb2 import GetProfilePictureParams
+
+    error = None
+    own_jids = [j for j in (getattr(me, "LID", None), me.JID) if j]
+    for preview in (True, False):
+        params = GetProfilePictureParams(Preview=preview)
+        for own_jid in own_jids:
+            try:
+                info = await bot.client.get_profile_picture(own_jid, params)
+                url = getattr(info, "URL", None)
+                if url:
+                    return url
+            except Exception as exc:
+                error = exc
+    if error is not None:
+        # Hidden, unset or privacy-restricted: the site falls back to initials
+        LOGS.info(f"No profile picture for the status API: {error!r}")
+    return None
+
+
 async def profile_payload():
     """The bot's current pushname and profile picture (as a data URL)."""
     me = bot.client.me or await bot.client.get_me()
     picture = None
+    url = await _own_picture_url(me)
     try:
-        from neonize.proto.Neonize_pb2 import GetProfilePictureParams
-
-        info = await bot.client.get_profile_picture(
-            me.JID, GetProfilePictureParams(Preview=True)
-        )
-        url = getattr(info, "URL", None)
         if url:
             async with bot.requests.get(url) as resp:
                 if resp.status == 200:
@@ -68,10 +89,8 @@ async def profile_payload():
                     picture = (
                         f"data:{content_type};base64," + base64.b64encode(data).decode()
                     )
-    except Exception:
-        # Hidden or unset picture: the site falls back to initials
-        LOGS.info(f"No profile picture for the status API:\n{
-                traceback.format_exc()}")
+    except Exception as exc:
+        LOGS.info(f"Could not download the profile picture: {exc!r}")
     return {"pushname": me.PushName, "picture": picture}
 
 
@@ -111,8 +130,8 @@ async def start_status_server():
         )
     except Exception:
         # A status API must never stop the bot from running
-        LOGS.error(f"Could not start the status API:\n{
-                traceback.format_exc()}")
+        details = traceback.format_exc()
+        LOGS.error(f"Could not start the status API:\n{details}")
 
 
 async def stop_status_server():
