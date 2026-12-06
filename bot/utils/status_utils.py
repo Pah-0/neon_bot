@@ -5,7 +5,6 @@ STATUS_API_PORT is set.
 """
 
 import base64
-import os
 import platform
 import time
 import traceback
@@ -40,7 +39,6 @@ def status_payload():
         "uptime": _uptime_str(uptime_secs),
         "uptime_seconds": uptime_secs,
         "started_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(uptime)),
-        "pid": os.getpid(),
         "python": platform.python_version(),
     }
 

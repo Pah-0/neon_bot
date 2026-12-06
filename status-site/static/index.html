@@ -267,7 +267,6 @@
     <div class="meta">
       <span class="chip">version <b id="version">—</b></span>
       <span class="chip">branch <b id="branch">—</b></span>
-      <span class="chip">pid <b id="pid">—</b></span>
     </div>
 
     <div class="foot" id="foot">
@@ -341,7 +340,6 @@
 
       $("version").textContent = data.version || "—";
       $("branch").textContent = data.branch || "—";
-      $("pid").textContent = data.pid || "—";
 
       if (data.started_at) {
         const t = Date.parse(data.started_at);
