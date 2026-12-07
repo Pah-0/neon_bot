@@ -15,6 +15,7 @@ from os.path import splitext as split_ext
 from clean_links.clean import clean_url
 from neonize.exc import DownloadError
 from neonize.proto.waE2E.WAWebProtobufsE2E_pb2 import (
+    AudioMessage,
     FutureProofMessage,
     InteractiveMessage,
     MemberLabel,
@@ -1308,6 +1309,27 @@ async def stickerize_album(event: Event, args: str, client):
         await event.react("❌")
 
 
+async def _sticker_audio(replied: Event) -> AudioMessage | None:
+    """The audio carried by a replied audio sticker, if it has any."""
+    if not replied.sticker:
+        return None
+    audio = (
+        replied.sticker.audioMessage
+        if replied.sticker.HasField("audioMessage")
+        else None
+    )
+    # A quoted audio sticker can arrive without its audio (or as a bare
+    # stub); fall back to the stored original, as download does
+    if (
+        not (audio and audio.directPath)
+        and (stored := await replied._stored_media())
+        and stored.sticker
+        and stored.sticker.HasField("audioMessage")
+    ):
+        audio = stored.sticker.audioMessage
+    return audio
+
+
 async def audio_sticker(event: Event, args: str, client):
     """
     Create an audio sticker from an image + audio pair.
@@ -1315,14 +1337,16 @@ async def audio_sticker(event: Event, args: str, client):
     Easy path: reply to a video with audio to turn it directly into an audio sticker.
 
     Session path:
-        -a/--audio  (reply to an audio or video)  start a session storing the audio
+        -a/--audio  (reply to an audio, video, or audio sticker)  start a
+        session storing the audio
         -c/--cancel                                  cancel the session
         Then reply to an image/video/sticker with `.asticker` to combine
         the session's audio with the replied media as the sticker target.
 
     Arguments:
         name: sticker (or pack) name [Optional]; random if not given
-        -a/--audio: start an audio-sticker session (reply to audio or video)
+        -a/--audio: start an audio-sticker session (reply to audio, video,
+            or audio sticker)
         -c/--cancel: cancel an active session
         -q: quality (1-100), default 75
         -t: trim from start, max 10
@@ -1381,13 +1405,25 @@ async def audio_sticker(event: Event, args: str, client):
         if arg.audio:
             if not (replied := event.reply_to_message):
                 return await event.reply(
-                    "Reply to an audio or video to start an audio-sticker session."
+                    "Reply to an audio, video, or audio sticker to start an audio-sticker session."
                 )
+            sticker_audio = await _sticker_audio(replied)
             media = replied.audio or replied.video or replied.document
-            if not (media and media.mimetype.startswith(("audio", "video"))):
-                return await event.reply("*Replied message is not an audio or video.*")
+            if sticker_audio is None and not (
+                media and media.mimetype.startswith(("audio", "video"))
+            ):
+                return await event.reply(
+                    "*Replied message is not an audio, video, or audio sticker.*"
+                )
+            if sticker_audio is not None and not sticker_audio.directPath:
+                return await event.reply(
+                    "*Couldn't retrieve the audio from that sticker.*"
+                )
             audio_sticker_sessions[chat_id] = {
                 "audio_msg": replied,
+                # Set when the session audio came from an audio sticker;
+                # downloaded as audio, not via the sticker message
+                "audio_media": sticker_audio,
                 "time": time.time(),
             }
             return await event.reply(
@@ -1444,7 +1480,12 @@ async def audio_sticker(event: Event, args: str, client):
             )
 
         async with event.react("📥"):
-            audio_bytes = await session["audio_msg"].download()
+            if session.get("audio_media"):
+                audio_bytes = await dd_media(
+                    session["audio_media"], MediaType.MediaAudio
+                )
+            else:
+                audio_bytes = await session["audio_msg"].download()
         async with event.react("📥"):
             file_bytes = await replied.download()
         bot.client.me = me = await bot.client.get_me()
@@ -1538,20 +1579,7 @@ async def sticker_to_audio(event: Event, args: str, client):
             get_unknown=True,
         )
         # The audio is its own uploaded media, carried on the sticker
-        audio = (
-            replied.sticker.audioMessage
-            if replied.sticker.HasField("audioMessage")
-            else None
-        )
-        # A quoted audio sticker can arrive without its audio (or as a bare
-        # stub); fall back to the stored original, as download does
-        if (
-            not (audio and audio.directPath)
-            and (stored := await replied._stored_media())
-            and stored.sticker
-            and stored.sticker.HasField("audioMessage")
-        ):
-            audio = stored.sticker.audioMessage
+        audio = await _sticker_audio(replied)
         if not audio:
             return await event.reply("*Replied sticker has no audio.*")
         if not audio.directPath:
