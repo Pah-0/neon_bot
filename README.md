@@ -149,6 +149,7 @@ Each sends buttons to pick from when several titles match (or a poll if buttons 
 - `.ytdl_enable` / `.ytdl_disable`: Toggle the auto downloader in a chat.
 - `.enable` / `.disable`: Enable or disable bot replies in a group.
 - `.undel`: Retrieve deleted messages.
+- `.history`: Show the edit history of a replied message.
 - `.del`: Delete a replied bot message.
 - `.gc_info`: Get the group's owner, creation date, id and admins.
 

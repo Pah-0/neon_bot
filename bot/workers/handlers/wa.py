@@ -40,6 +40,7 @@ from bot.utils.bot_utils import (
     LimitedDict,
     comment_site,
     get_date_from_isostr,
+    get_date_from_ts,
     get_fps,
     get_mediainfo,
     human_format_num,
@@ -90,6 +91,7 @@ from bot.utils.media_marks import (
 from bot.utils.modal_utils import UPSCALE_MODELS, unknown_model_msg, upscale_batch
 from bot.utils.msg_store import (
     get_deleted_message_ids,
+    get_message_history,
     get_messages,
     get_messages_between,
     get_messages_by_album_id,
@@ -206,6 +208,7 @@ async def tools(event: Event, args: str, client):
             f"{pre}stick2img ({pre}img) - *Turn a sticker into an image/gif*{s}"
             f"{s}"
             f"{pre}undel - *Resend recently deleted messages*{s}"
+            f"{pre}history - *Show the edit history of a replied message*{s}"
         )
         await event.reply(space_commands(msg, pre))
     except Exception:
@@ -1585,6 +1588,93 @@ async def send_deleted_msgs(event, chat_id, del_ids, verbose=False):
         await asyncio.sleep(1)
         chain_reply = await chain_reply.reply(msg.media or msg.text)
         await asyncio.sleep(3)
+
+
+def _history_preview(version) -> tuple[str, tuple]:
+    """A version's text/caption (or what it holds when it has none) and a
+    key identifying the version, for telling versions apart"""
+    text = version.text or version.caption or ""
+    kind = next(
+        (
+            name
+            for name in ("image", "video", "ptv", "document", "audio", "sticker")
+            if getattr(version, name, None)
+        ),
+        "",
+    )
+    placeholder = {
+        "image": "📷 Photo",
+        "video": "🎥 Video",
+        "ptv": "🎥 Video",
+        "document": "📄 Document",
+        "audio": "🎤 Voice message",
+        "sticker": "Sticker",
+    }.get(kind, "Message")
+    return (text or placeholder), (text, kind)
+
+
+async def edit_history(event: Event, args: str, client):
+    """
+    Show the edit history of a replied message: its original version and
+    every edit since, oldest first. Must be used as a reply.
+    The bot only records messages and edits it receives while it's
+    active, and only keeps them for a limited time, so versions from
+    before then can't be recovered.
+    """
+    user = event.from_user.id
+    if not user_is_privileged(user):
+        if not chat_is_allowed(event):
+            return
+        if not user_is_allowed(user):
+            return await event.react("⛔")
+    try:
+        if not (replied := event.reply_to_message):
+            return await event.reply(
+                "*Kindly reply to an edited message to see its edit history.*"
+            )
+        versions = await get_message_history(event.chat.id, replied.id)
+        if not versions:
+            return await event.reply(
+                "*No edit history found for that message.*\n"
+                "The bot only records messages and edits it receives "
+                "while it's active, and only keeps them for a limited time."
+            )
+        entries = []
+        for version in versions:
+            preview, key = _history_preview(version)
+            # The same edit can be stored twice if it was delivered again
+            if entries and key == entries[-1][2]:
+                continue
+            entries.append((version, preview, key))
+        # WhatsApp shows the current version in the quote, which may be an
+        # edit the bot missed while it was away
+        preview, key = _history_preview(replied)
+        if key != entries[-1][2]:
+            entries.append((replied, preview, key))
+        if len(entries) == 1 and not entries[0][0].is_edit:
+            return await event.reply("*That message has no recorded edits.*")
+        msg = "*Edit history:*"
+        for i, (version, preview, _) in enumerate(entries, start=1):
+            if i == 1 and not version.is_edit:
+                label = "Original"
+            elif i == len(entries):
+                label = "Current"
+            else:
+                label = "Edited"
+            date = (
+                get_date_from_ts(version.timestamp / 1000)
+                if version.timestamp
+                else None
+            )
+            suffix = f" → {date}" if date else ""
+            msg += f"\n\n{i}. *{label}*{suffix}\n{preview}"
+        if entries[0][0].is_edit:
+            msg += "\n\n_The original version wasn't recorded._"
+        for text in split_text(msg):
+            await event.reply(text)
+    except Exception:
+        await logger(Exception)
+        await event.react("❌")
 
 
 async def upscale_image(event: Event, args: str, client):
@@ -4013,6 +4103,7 @@ bot.add_handler(tools, "tools")
 bot.add_handler(get_notes, "get")
 bot.add_handler(repeat, "repeat")
 bot.add_handler(undelete, "undel")
+bot.add_handler(edit_history, "history")
 bot.add_handler(get_rules, "rules")
 bot.add_handler(pin_message, "pin")
 bot.add_handler(tikmate, "tikmate")

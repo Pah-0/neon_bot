@@ -257,6 +257,60 @@ async def get_deleted_message_ids(chat_ids, limit=None, user_ids=None) -> [str]:
         raise
 
 
+async def get_message_history(chat_id: str, msg_id: str) -> [Event]:
+    """
+    Every stored version of a message, oldest first: the original (if the
+    bot received it) followed by each recorded edit. Edits are stored as
+    protocol messages under their own id, so they are found by the edited
+    message's id inside their raw protocol payload. HD copies sent as
+    edits (see store_hd_copies) are not user edits and are skipped.
+    """
+    try:
+        await flush_messages()
+        async with async_session() as session:
+            original = await session.scalar(
+                select(Message)
+                .where(
+                    and_(
+                        Message.chat_id == chat_id,
+                        Message.id == msg_id,
+                        Message.visible,
+                    )
+                )
+                .order_by(Message.timestamp.asc())
+                .limit(1)
+            )
+            original_raw = original.raw if original else None
+            edit_rows = (
+                await session.scalars(
+                    select(Message)
+                    .where(
+                        and_(
+                            Message.chat_id == chat_id,
+                            Message.type == "protocolMessage",
+                        )
+                    )
+                    .order_by(Message.timestamp.asc())
+                )
+            ).all()
+            edit_raws = [row.raw for row in edit_rows]
+        versions: [Event] = []
+        if original_raw:
+            versions.append(construct_event(load_proto(original_raw)))
+        for raw in edit_raws:
+            parsed = load_proto(raw)
+            protocol = parsed.Message.protocolMessage
+            if protocol.type != 14 or protocol.key.ID != msg_id:
+                continue
+            event = construct_event(parsed)
+            if event.hd_parent_id:
+                continue
+            versions.append(event)
+        return versions
+    except Exception:
+        raise
+
+
 async def get_messages_by_album_id(
     chat_id: str, album_id: str, limit: int = 100
 ) -> [Event]:
