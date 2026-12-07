@@ -1517,6 +1517,8 @@ async def sticker_to_image(event: Event, args: str, client):
 async def sticker_to_audio(event: Event, args: str, client):
     """
     Resend the audio from a replied audio sticker as an audio message.
+    The sticker's ogg/opus audio is converted to mp3 first (as in .mp3);
+    WhatsApp won't play it as a regular audio message otherwise.
     Arguments:
         -ptt: send it as a voice note instead of a normal audio message
     """
@@ -1557,6 +1559,9 @@ async def sticker_to_audio(event: Event, args: str, client):
             return await event.reply("*Couldn't retrieve the audio from that sticker.*")
         async with event.react("📥"):
             file = await dd_media(audio, MediaType.MediaAudio)
+        async with event.react("💿"):
+            async with AFFmpeg(file) as ffmpeg:
+                file = await ffmpeg.to_mp3()
         async with event.react("📤"):
             await event.reply_audio(file, ptt=arg.ptt)
     except Exception:
