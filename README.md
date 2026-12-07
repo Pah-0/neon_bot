@@ -96,6 +96,7 @@ Each sends buttons to pick from when several titles match (or a poll if buttons 
 ### Media & Tools
 - `.sticker` (`.s`): Convert replied media to a sticker.
 - `.stick2img` (`.img`): Convert a sticker back to an image/GIF.
+- `.stick2audio [-mp3]`: Resend the audio from a replied audio sticker as-is (converted to mp3 with `-mp3`).
 - `.kang`: Kang a replied sticker.
 - `.upscale` (`.up`) / `.batch_upscale`: Upscale a replied image / album.
 - `.mp3`: Convert a replied video to audio.

@@ -206,6 +206,7 @@ async def tools(event: Event, args: str, client):
             f"{pre}sticker ({pre}s) - *Turn images/videos/gifs/albums into stickers*{s}"
             f"{pre}asticker - *Create an audio sticker from an image + audio pair*{s}"
             f"{pre}stick2img ({pre}img) - *Turn a sticker into an image/gif*{s}"
+            f"{pre}stick2audio - *Resend the audio from a replied audio sticker (-mp3 to convert it to mp3)*{s}"
             f"{s}"
             f"{pre}undel - *Resend recently deleted messages*{s}"
             f"{pre}history - *Show the edit history of a replied message*{s}"
@@ -1508,6 +1509,65 @@ async def sticker_to_image(event: Event, args: str, client):
                 await event.reply_gif(gif)
             else:
                 await event.reply_photo(pic)
+    except Exception:
+        await logger(Exception)
+        await event.react("❌")
+
+
+async def sticker_to_audio(event: Event, args: str, client):
+    """
+    Resend the audio from a replied audio sticker as an audio message:
+    the sticker's original audio message, resent as-is.
+    Arguments:
+        -mp3: convert the audio to mp3 and send that instead
+    """
+    user = event.from_user.id
+    if not user_is_privileged(user):
+        if not chat_is_allowed(event):
+            return
+        if not user_is_allowed(user):
+            return await event.react("⛔")
+    try:
+        if not (replied := event.reply_to_message):
+            return await event.reply("*Kindly reply to an audio sticker.*")
+        if not replied.sticker:
+            return await event.reply("*Replied message is not a sticker.*")
+        arg, _args = get_args(
+            ["-mp3", "store_true"],
+            to_parse=args or "",
+            get_unknown=True,
+        )
+        # The audio is its own uploaded media, carried on the sticker
+        audio = (
+            replied.sticker.audioMessage
+            if replied.sticker.HasField("audioMessage")
+            else None
+        )
+        # A quoted audio sticker can arrive without its audio (or as a bare
+        # stub); fall back to the stored original, as download does
+        if (
+            not (audio and audio.directPath)
+            and (stored := await replied._stored_media())
+            and stored.sticker
+            and stored.sticker.HasField("audioMessage")
+        ):
+            audio = stored.sticker.audioMessage
+        if not audio:
+            return await event.reply("*Replied sticker has no audio.*")
+        if not audio.directPath:
+            return await event.reply("*Couldn't retrieve the audio from that sticker.*")
+        if not arg.mp3:
+            # Resend the original audio message as-is; copied because
+            # sending merges the quote into its contextInfo
+            async with event.react("📤"):
+                return await event.reply(copy.deepcopy(audio))
+        async with event.react("📥"):
+            file = await dd_media(audio, MediaType.MediaAudio)
+        async with event.react("💿"):
+            async with AFFmpeg(file) as ffmpeg:
+                file = await ffmpeg.to_mp3()
+        async with event.react("📤"):
+            await event.reply_audio(file)
     except Exception:
         await logger(Exception)
         await event.react("❌")
@@ -4151,6 +4211,7 @@ bot.add_handler(upscale_image, "upscale")
 bot.add_handler(msg_ranking, "msg_ranking")
 bot.add_handler(stickerize_image, "sticker")
 bot.add_handler(sticker_to_image, "stick2img")
+bot.add_handler(sticker_to_audio, "stick2audio")
 bot.add_handler(audio_sticker, "asticker")
 bot.add_handler(upscale_album, "batch_upscale")
 bot.add_handler(list_reminders, "all_reminders")
