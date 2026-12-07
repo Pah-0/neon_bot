@@ -64,6 +64,11 @@ class Event(BaseEvent):
             # The HD copy of a video or image comes wrapped
             if msg.name == "associatedChildMessage":
                 return self._construct_media(v.message)
+            # Audio stickers wrap their sticker (which carries the audio)
+            if msg.name == "audioStickerMessage":
+                self.short_name = "audioSticker"
+                self.audioSticker = v
+                return self._construct_media(v.message)
             if not msg.name.endswith("Message"):
                 continue
             s_name = msg.name.split("M")[0]
@@ -946,6 +951,9 @@ def patch_msg_sender(msg: Message, sender: JID, sender_alt: JID):
 
 
 async def download_media(message: Message) -> bytes:
+    # get_message_type doesn't look inside the audio sticker wrapper
+    if message.HasField("audioStickerMessage"):
+        message = message.audioStickerMessage.message
     item = get_message_type(message)
     media_type = MediaType.from_message(message)
 
