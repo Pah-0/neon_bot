@@ -105,7 +105,8 @@ class BaseEvent(ABC):
         self.reaction: ReactionMessage | None = None
         self.video: VideoMessage | None = None
         self.view_once = None
-        # Set with the sticker it wraps, for audio stickers (see _construct_media)
+        # Set with the sticker it wraps, for audio stickers (see
+        # _construct_media)
         self.audioSticker: FutureProofMessage | None = None
         self.sticker: StickerMessage | None = None
         self.stickerPack: StickerPackMessage | None = None
