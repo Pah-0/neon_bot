@@ -3440,6 +3440,15 @@ async def repeat(event: Event, args: str, client):
     try:
         if not (replied := event.reply_to_message):
             return await event.reply("*Kindly reply to a message.*")
+        if (
+            replied.is_view_once
+            and replied.media
+            and not (replied.media.directPath or replied.media.URL)
+            and (stored := await replied._stored_media())
+        ):
+            # Quoted view-once arrived as a bare stub; repeat the stored
+            # original media instead (same resolution as Event.download).
+            replied = stored
         args = args or ""
         arg, args = get_args(
             ["-nq", "store_false"],
