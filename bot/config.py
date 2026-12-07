@@ -15,6 +15,7 @@
 import asyncio
 import sys
 import traceback
+from pathlib import Path
 
 from decouple import config
 
@@ -48,8 +49,12 @@ class Config:
             self.IGNORE_PM = config("IGNORE_PM", default=True, cast=bool)
             self.KLIPY_API_KEY = config("KLIPY_API_KEY", default=None)
             self.LOG_GROUP = config("LOG_GROUP", default="")
+            msg_store_path = (
+                Path(__file__).resolve().parent / "database" / "msg_store.db"
+            )
+            msg_store_path.parent.mkdir(parents=True, exist_ok=True)
             self.MSG_STORE = config(
-                "MSG_STORE", default="sqlite+aiosqlite:///msg_store.db"
+                "MSG_STORE", default=f"sqlite+aiosqlite:///{msg_store_path}"
             )
             self.MSG_STORE_STALE = config("MSG_STORE_STALE", default=2592000, cast=int)
             self.MODAL_TLDR_API = config("MODAL_TLDR_API", default="")

@@ -1100,7 +1100,12 @@ async def kang_sticker(event: Event, args: str, client):
             return await event.reply("*Replied message is not a sticker.*")
 
         async with event.react("📥"):
-            file = await replied.download()
+            try:
+                file = await replied.download()
+            except Exception as e:
+                if str(e) == "Couldn't retrieve view once":
+                    return await event.reply("*Couldn't retrieve view once*")
+                raise
 
         async with event.react("👩‍🏭"):
             bot.client.me = me = await bot.client.get_me()
@@ -1193,7 +1198,12 @@ async def stickerize_image(event: Event, args: str, client):
                 return await event.reply("*Replied message is not a gif/image/video.*")
 
         async with event.react("📥"):
-            file = await replied.download()
+            try:
+                file = await replied.download()
+            except Exception as e:
+                if str(e) == "Couldn't retrieve view once":
+                    return await event.reply("*Couldn't retrieve view once*")
+                raise
 
         async with event.react("👩‍🏭"):
             bot.client.me = me = await bot.client.get_me()
@@ -3449,6 +3459,12 @@ async def repeat(event: Event, args: str, client):
             # Quoted view-once arrived as a bare stub; repeat the stored
             # original media instead (same resolution as Event.download).
             replied = stored
+        if (
+            replied.is_view_once
+            and replied.media
+            and not (replied.media.directPath or replied.media.URL)
+        ):
+            return await event.reply("*Couldn't retrieve view once*")
         args = args or ""
         arg, args = get_args(
             ["-nq", "store_false"],

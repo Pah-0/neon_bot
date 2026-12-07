@@ -240,16 +240,16 @@ class Event(BaseEvent):
         # WhatsApp likewise strips all media fields (url, directPath, keys)
         # from quoted view-once messages, leaving only viewOnce: true, so
         # resolve those from the stored original too.
-        if (
-            self.is_quoted
-            and self.media
-            and (
-                self.media.contextInfo.pairedMediaType in SD_PARENTS
-                or (self.is_view_once and not (self.media.directPath or self.media.URL))
+        if self.is_quoted and self.media:
+            is_vo_stub = self.is_view_once and not (
+                self.media.directPath or self.media.URL
             )
-            and (stored := await self._stored_media())
-        ):
-            return await stored.download(path)
+            if (
+                self.media.contextInfo.pairedMediaType in SD_PARENTS or is_vo_stub
+            ) and (stored := await self._stored_media()):
+                return await stored.download(path)
+            if is_vo_stub:
+                raise Exception("Couldn't retrieve view once")
         if not (
             self.audio or self.document or self.image or self.sticker or self.video
         ):
