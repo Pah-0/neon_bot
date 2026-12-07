@@ -1521,8 +1521,6 @@ async def sticker_to_audio(event: Event, args: str, client):
     WhatsApp won't play it as a regular audio message otherwise.
     Arguments:
         -ptt: resend the sticker's original audio message as-is instead
-            (it's already opus, which a voice note needs; sending mp3 as
-            ptt doesn't work)
     """
     user = event.from_user.id
     if not user_is_privileged(user):
