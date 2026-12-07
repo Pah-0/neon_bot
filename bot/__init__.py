@@ -154,7 +154,7 @@ bot.client = NewAClient(
     conf.WA_DB,
     enable_calls=conf.ENABLE_CALLS,
     props=(
-        DeviceProps(os="13", platformType=DeviceProps.ANDROID_PHONE)
+        DeviceProps(os="Neonize", platformType=DeviceProps.ANDROID_PHONE)
         if conf.FORCE_ANDROID_CLIENT
         else None
     ),
