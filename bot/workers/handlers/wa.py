@@ -206,7 +206,7 @@ async def tools(event: Event, args: str, client):
             f"{pre}sticker ({pre}s) - *Turn images/videos/gifs/albums into stickers*{s}"
             f"{pre}asticker - *Create an audio sticker from an image + audio pair*{s}"
             f"{pre}stick2img ({pre}img) - *Turn a sticker into an image/gif*{s}"
-            f"{pre}stick2audio - *Resend the audio from a replied audio sticker as audio (-ptt for a voice note)*{s}"
+            f"{pre}stick2audio - *Resend the audio from a replied audio sticker (-mp3 to convert it to mp3)*{s}"
             f"{s}"
             f"{pre}undel - *Resend recently deleted messages*{s}"
             f"{pre}history - *Show the edit history of a replied message*{s}"
@@ -1516,11 +1516,10 @@ async def sticker_to_image(event: Event, args: str, client):
 
 async def sticker_to_audio(event: Event, args: str, client):
     """
-    Resend the audio from a replied audio sticker as an audio message.
-    The sticker's ogg/opus audio is converted to mp3 first (as in .mp3);
-    WhatsApp won't play it as a regular audio message otherwise.
+    Resend the audio from a replied audio sticker as an audio message:
+    the sticker's original audio message, resent as-is.
     Arguments:
-        -ptt: resend the sticker's original audio message as-is instead
+        -mp3: convert the audio to mp3 and send that instead
     """
     user = event.from_user.id
     if not user_is_privileged(user):
@@ -1534,7 +1533,7 @@ async def sticker_to_audio(event: Event, args: str, client):
         if not replied.sticker:
             return await event.reply("*Replied message is not a sticker.*")
         arg, _args = get_args(
-            ["-ptt", "store_true"],
+            ["-mp3", "store_true"],
             to_parse=args or "",
             get_unknown=True,
         )
@@ -1557,10 +1556,9 @@ async def sticker_to_audio(event: Event, args: str, client):
             return await event.reply("*Replied sticker has no audio.*")
         if not audio.directPath:
             return await event.reply("*Couldn't retrieve the audio from that sticker.*")
-        if arg.ptt:
-            # Resend the original audio message as-is (already opus, as a
-            # voice note needs); copied because sending merges the quote
-            # into its contextInfo
+        if not arg.mp3:
+            # Resend the original audio message as-is; copied because
+            # sending merges the quote into its contextInfo
             async with event.react("📤"):
                 return await event.reply(copy.deepcopy(audio))
         async with event.react("📥"):
