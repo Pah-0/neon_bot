@@ -18,9 +18,6 @@ RUN arch=$(arch | sed s/aarch64/arm64/ | sed s/x86_64/64/) && \
 RUN arch=$(arch) && \
     wget -q https://github.com/denoland/deno/releases/download/v2.9.5/deno-${arch}-unknown-linux-gnu.zip && unzip *zip -d out && cp out/deno /usr/bin/ && rm -rf *zip && rm -rf out
 
-RUN arch=$(arch | sed s/x86_64/x86-64/) && \
-    wget -q https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-1.5.0-linux-${arch}.tar.gz && tar -xvf *gz && cp libwebp*/bin/img2webp /usr/bin && cp libwebp*/bin/webpmux /usr/bin && rm -rf *gz && rm -rf libwebp*
-    
 RUN dnf -qq -y update && dnf -qq -y install \
     chromium \
     alsa-lib \
