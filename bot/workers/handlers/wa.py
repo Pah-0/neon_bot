@@ -1118,6 +1118,11 @@ async def kang_sticker(event: Event, args: str, client):
                 packname=me.PushName,
                 passthrough=True,
             )
+    except DownloadError as e:
+        if "status code 403" in str(e):
+            return await event.reply("*Media expired, please resend it.*")
+        await logger(Exception)
+        await event.react("❌")
     except Exception:
         await logger(Exception)
         await event.react("❌")
@@ -1223,6 +1228,11 @@ async def stickerize_image(event: Event, args: str, client):
                 min_quality=30,
                 trim=trim,
             )
+    except DownloadError as e:
+        if "status code 403" in str(e):
+            return await event.reply("*Media expired, please resend it.*")
+        await logger(Exception)
+        await event.react("❌")
     except Exception:
         await logger(Exception)
         await event.react("❌")
@@ -1304,6 +1314,11 @@ async def stickerize_album(event: Event, args: str, client):
                 min_quality=30,
                 trim=trim,
             )
+    except DownloadError as e:
+        if "status code 403" in str(e):
+            return await event.reply("*Media expired, please resend it.*")
+        await logger(Exception)
+        await event.react("❌")
     except Exception:
         await logger(Exception)
         await event.react("❌")
@@ -1508,6 +1523,11 @@ async def audio_sticker(event: Event, args: str, client):
                 passthrough=bool(replied.sticker),
                 truncate_audio_to_match_sticker=True,
             )
+    except DownloadError as e:
+        if "status code 403" in str(e):
+            return await event.reply("*Media expired, please resend it.*")
+        await logger(Exception)
+        await event.react("❌")
     except Exception:
         await logger(Exception)
         await event.react("❌")
@@ -1550,6 +1570,11 @@ async def sticker_to_image(event: Event, args: str, client):
                 await event.reply_gif(gif)
             else:
                 await event.reply_photo(pic)
+    except DownloadError as e:
+        if "status code 403" in str(e):
+            return await event.reply("*Media expired, please resend it.*")
+        await logger(Exception)
+        await event.react("❌")
     except Exception:
         await logger(Exception)
         await event.react("❌")
@@ -3611,6 +3636,10 @@ async def repeat(event: Event, args: str, client):
             await event.reply(message=(replied.text or replied.media), quote=arg.nq)
             arg.nq = False
             await asyncio.sleep(1)
+    except DownloadError as e:
+        if "status code 403" in str(e):
+            return await event.reply("*Media expired, please resend it.*")
+        await logger(Exception)
     except Exception:
         await logger(Exception)
 
