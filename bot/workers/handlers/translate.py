@@ -300,19 +300,51 @@ def same_text(a: str, b: str) -> bool:
     return " ".join(a.casefold().split()) == " ".join(b.casefold().split())
 
 
+def _mentioned_jids(event) -> list[str]:
+    """mentionedJID of the message being translated (text, caption or edit)"""
+    jids = []
+    for msg in (getattr(event, "media", None), getattr(event, "_ext_msg", None)):
+        try:
+            jids += msg.contextInfo.mentionedJID
+        except Exception:
+            pass
+    return jids
+
+
+def _mention_server(event, digits: str) -> str:
+    """
+    Server the mentioned id lives on, for building its JID: from its
+    mentionedJID in the original message when we have it, else the chat's
+    addressing (lid_address false means the id is a phone number)
+    """
+    for jid_ in _mentioned_jids(event):
+        if (
+            m := re.fullmatch(r"(\d+)(?::\d+)?@(lid|s\.whatsapp\.net)", jid_)
+        ) and m.group(1) == digits:
+            return m.group(2)
+    return "lid" if event.lid_address else "s.whatsapp.net"
+
+
+def _fallback_label(event, digits: str) -> str:
+    """
+    An unknown mention as shown in a translation: its id behind a word
+    joiner, which renders the same but can't ping anyone. Phone numbers
+    are redacted to their last three digits.
+    """
+    if _mention_server(event, digits) == "s.whatsapp.net" or not event.lid_address:
+        return f"@\u2060•••{digits[-3:]}"
+    return f"@\u2060{digits}"
+
+
 async def _mention_label(event, digits: str, labels: dict[str, str]) -> str:
     """
     What a mention shows as in a translation: "@<name>", from their pushname
-    (get_user_info folds in the name the bot has them saved under). Unknown
-    users keep their id behind a word joiner, which renders the same but
-    can't ping anyone.
+    (get_user_info folds in the name the bot has them saved under).
     """
     if digits not in labels:
         name = ""
         try:
-            info = await get_user_info(
-                digits, "lid" if event.lid_address else "s.whatsapp.net"
-            )
+            info = await get_user_info(digits, _mention_server(event, digits))
             name = info.PushName or info.FullName or ""
         except Exception:
             pass
@@ -324,16 +356,18 @@ async def _mention_label(event, digits: str, labels: dict[str, str]) -> str:
         # or "@name" would format something or ping a number instead
         name = " ".join("".join(c for c in name if c not in "*_~`@").split())
         labels[digits] = (
-            f"@\u2060{digits}"
+            _fallback_label(event, digits)
             if not name or name.isdigit() or re.match(r"\d{5,}", name)
             else f"@{name}"
         )
     return labels[digits]
 
 
-def _with_labels(text: str, labels: dict[str, str]) -> str:
+def _with_labels(event, text: str, labels: dict[str, str]) -> str:
     """text with each @mention swapped for its label, as in a translation"""
-    return _mention.sub(lambda m: labels.get(m.group(1), f"@\u2060{m.group(1)}"), text)
+    return _mention.sub(
+        lambda m: labels.get(m.group(1), _fallback_label(event, m.group(1))), text
+    )
 
 
 async def _translate_part(
@@ -386,7 +420,9 @@ async def translation_for(event, text: str | None) -> str | None:
                 # English words), so it's asked again with the language found
                 # here
                 source = SOURCES.get(family(lang))
-                if source and same_text(translated, _with_labels(source_text, labels)):
+                if source and same_text(
+                    translated, _with_labels(event, source_text, labels)
+                ):
                     translated = await _translate_part(
                         event, source_text, target, labels, source
                     )
@@ -394,7 +430,9 @@ async def translation_for(event, text: str | None) -> str | None:
             # Not worth a log chat message for every message
             return log(Exception, warning=True)
         # Unchanged text means Google saw it as the target language already
-        if not translated or same_text(translated, _with_labels(source_text, labels)):
+        if not translated or same_text(
+            translated, _with_labels(event, source_text, labels)
+        ):
             continue
         if LANGUAGES[lang] not in langs:
             langs.append(LANGUAGES[lang])
