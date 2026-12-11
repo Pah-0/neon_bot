@@ -28,7 +28,7 @@ sqlalchemy
 urlextract
 w3lib
 Wand
-yt-dlp[default,curl-cffi]>=2026.11.23
+yt-dlp[default,curl-cffi]>=2026.12.6
 zendriver
 git+https://github.com/Pah-0/neonize@0.3.13.11-2
 git+https://github.com/Pah-0/python-anilist
