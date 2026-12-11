@@ -13,6 +13,7 @@ from bot.utils.log_utils import log, logger
 from bot.utils.msg_utils import (
     chat_is_allowed,
     function_dict,
+    get_user_info,
     user_is_admin,
     user_is_allowed,
     user_is_privileged,
@@ -299,6 +300,63 @@ def same_text(a: str, b: str) -> bool:
     return " ".join(a.casefold().split()) == " ".join(b.casefold().split())
 
 
+async def _mention_label(event, digits: str, labels: dict[str, str]) -> str:
+    """
+    What a mention shows as in a translation: "@<name>", from their pushname
+    (get_user_info folds in the name the bot has them saved under). Unknown
+    users keep their id behind a word joiner, which renders the same but
+    can't ping anyone.
+    """
+    if digits not in labels:
+        name = ""
+        try:
+            info = await get_user_info(
+                digits, "lid" if event.lid_address else "s.whatsapp.net"
+            )
+            name = info.PushName or info.FullName or ""
+        except Exception:
+            pass
+        me = getattr(bot.client, "me", None)
+        if not name and me and digits in (me.JID.User, me.LID.User):
+            # The bot itself: its own pushname is the name to show
+            name = me.PushName or getattr(bot, "author", "") or ""
+        # No markdown or second @ in a name, and no leading digit run,
+        # or "@name" would format something or ping a number instead
+        name = " ".join("".join(c for c in name if c not in "*_~`@").split())
+        labels[digits] = (
+            f"@\u2060{digits}"
+            if not name or name.isdigit() or re.match(r"\d{5,}", name)
+            else f"@{name}"
+        )
+    return labels[digits]
+
+
+def _with_labels(text: str, labels: dict[str, str]) -> str:
+    """text with each @mention swapped for its label, as in a translation"""
+    return _mention.sub(lambda m: labels.get(m.group(1), f"@\u2060{m.group(1)}"), text)
+
+
+async def _translate_part(
+    event, text: str, target: str, labels: dict[str, str], source: str = "auto"
+) -> str:
+    """
+    Translate text around its @mentions, which are shown by name; the ids
+    themselves never go to Google, so they can't be mangled or leaked there
+    """
+    out = []
+    for pos, piece in enumerate(_mention.split(text)):
+        if pos % 2:
+            out.append(await _mention_label(event, piece, labels))
+        elif not piece.strip():
+            out.append(piece)
+        else:
+            lead = piece[: len(piece) - len(piece.lstrip())]
+            trail = piece[len(piece.rstrip()) :]
+            core = (await translate_long(piece.strip(), target, source)).strip()
+            out.append(f"{lead}{core}{trail}")
+    return "".join(out)
+
+
 async def translation_for(event, text: str | None) -> str | None:
     """The translation reply for a message's text, or None when there's none"""
     settings = bot.group_dict.get(event.chat.id, {}).get("auto_translate")
@@ -311,37 +369,42 @@ async def translation_for(event, text: str | None) -> str | None:
         if not (chat_is_allowed(event) and user_is_allowed(user)):
             return
     target, ignore = settings["lang"], settings.get("ignore", [])
-    langs, translations = [], []
+    langs, translations, labels = [], [], {}
     for lang, part in await sync_to_async(language_parts, text):
         if not lang or family(lang) == target or family(lang) in ignore:
             continue
         try:
             if family(lang) == "ja" and is_romaji(part):
-                japanese = await sync_to_async(romaji_to_japanese, part)
-                translated = await translate_long(japanese, target, "ja")
+                source_text = await sync_to_async(romaji_to_japanese, part)
+                translated = await _translate_part(
+                    event, source_text, target, labels, "ja"
+                )
             else:
-                translated = await translate_long(part, target)
+                source_text = part
+                translated = await _translate_part(event, source_text, target, labels)
                 # Google's own guess can be the target language (Pidgin full of
                 # English words), so it's asked again with the language found
                 # here
                 source = SOURCES.get(family(lang))
-                if same_text(translated, part) and source:
-                    translated = await translate_long(part, target, source)
+                if source and same_text(translated, _with_labels(source_text, labels)):
+                    translated = await _translate_part(
+                        event, source_text, target, labels, source
+                    )
         except Exception:
             # Not worth a log chat message for every message
             return log(Exception, warning=True)
         # Unchanged text means Google saw it as the target language already
-        if not translated or same_text(translated, part):
+        if not translated or same_text(translated, _with_labels(source_text, labels)):
             continue
         if LANGUAGES[lang] not in langs:
             langs.append(LANGUAGES[lang])
         translations.append(translated.strip())
     if not translations:
         return
-    # Keep @mentions from pinging people again, and WhatsApp quotes ("> "),
-    # which Google sometimes runs into the text, as quotes
-    translated = _mention.sub("@⁠\\1", "\n\n".join(translations))
-    translated = _quote.sub("> ", translated)
+    # Mentions already show as @names (see _translate_part), which can't
+    # ping; WhatsApp quotes ("> "), which Google sometimes runs into the
+    # text, stay quotes
+    translated = _quote.sub("> ", "\n\n".join(translations))
     names = ", ".join(langs[:-1]) + (" and " if len(langs) > 1 else "") + langs[-1]
     return f"{HEADER}{names}:_\n{translated}"
 
