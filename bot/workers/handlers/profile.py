@@ -20,6 +20,26 @@ from bot.utils.msg_utils import (
 from bot.utils.sudo_button_utils import active_poll_dict, create_sudo_button
 from bot.utils.user_utils import target_user
 
+
+def _unknown_fallback(enum):
+    """UNKNOWN for values this enka doesn't know yet (e.g. GenesisFlare).
+
+    Newer enka already falls back itself; probing leaves those enums alone.
+    Without this, one new ZZZ element/specialty kills the whole .zzz fetch.
+    """
+    if enum is None:
+        return
+    try:
+        enum("__neon_bot_unknown__")
+    except ValueError:
+        if "UNKNOWN" in enum.__members__:
+            enum._missing_ = classmethod(lambda cls, _value: cls.UNKNOWN)
+
+
+for _enum_name in ("Element", "ProfessionType"):
+    _unknown_fallback(getattr(enka.zzz, _enum_name, None))
+del _enum_name
+
 # A WhatsApp poll takes at most 12 options, as many as a showcase holds
 MAX_CHOICES = 12
 # With no room for a Done option, cards go out once the ticking stops

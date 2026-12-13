@@ -9,7 +9,7 @@ clean_links
 colorlog
 dateparser
 emoji-country-flag
-enka @ git+https://github.com/seriaati/enka-py@v2.8.0
+enka @ git+https://github.com/seriaati/enka-py@c1e7e5a8f61d25cee763b5f9cf5a3d00c5cc4754
 fonttools
 feedparser
 html_telegraph_poster

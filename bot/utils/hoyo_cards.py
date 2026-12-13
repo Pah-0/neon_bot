@@ -93,6 +93,8 @@ ELEMENT_COLOURS = {
     "FireFrost": (72, 146, 178),
     "AuricEther": (178, 64, 120),
     "Lumen": (176, 146, 44),
+    # Sunbringer's attribute; counts as Fire
+    "GenesisFlare": (176, 70, 48),
 }
 DEFAULT_COLOUR = (90, 90, 110)
 STYGIAN_DIFFICULTIES = {
