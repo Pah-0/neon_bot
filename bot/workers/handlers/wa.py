@@ -1528,6 +1528,13 @@ async def audio_sticker(event: Event, args: str, client):
             return await event.reply("*Media expired, please resend it.*")
         await logger(Exception)
         await event.react("❌")
+    except (ValueError, RuntimeError):
+        # ffmpeg/neonize rejecting the media (e.g. no usable audio in it):
+        # the user's media, not a bot bug, so no #ERROR report
+        await event.reply(
+            "*Couldn't process that media. It may have no usable audio.*"
+        )
+        await event.react("❌")
     except Exception:
         await logger(Exception)
         await event.react("❌")
