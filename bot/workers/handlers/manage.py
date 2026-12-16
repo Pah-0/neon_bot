@@ -2,11 +2,13 @@ import asyncio
 import datetime
 import itertools
 import json
+import time
 from inspect import getdoc
 
 from feedparser import parse as feedparse
 
 from bot import bot, conf, jid, reddit_dict_lock, rss_dict_lock
+from bot.others.exceptions import ArgumentParserError
 from bot.utils.bot_utils import list_to_str, set_name, split_text
 from bot.utils.db_utils import save2db2
 from bot.utils.events import Event
@@ -16,8 +18,10 @@ from bot.utils.msg_store import get_messages
 from bot.utils.msg_utils import (
     chat_is_allowed,
     event_handler,
+    format_duration,
     get_args,
     get_user_info,
+    parse_duration,
     user_is_admin,
     user_is_allowed,
     user_is_banned_by_ownr,
@@ -857,6 +861,8 @@ async def ban(event: Event, args, client):
     Sudoers cannot ban the owner or other sudoers.
     Arguments:
         user_id/@mention - User to ban, or reply to the user's message
+        -d duration - Ban for that long instead of forever, like 30m, 2h,
+            7d or 1d12h
 
     user_id: phone number with country code (with leading +, no spaces) or lid if known
     """
@@ -864,6 +870,18 @@ async def ban(event: Event, args, client):
     if not user_is_privileged(user):
         return await event.react("🚫")
     try:
+        try:
+            flags, args = get_args("-d", to_parse=args or "", get_unknown=True)
+        except ArgumentParserError:
+            return await event.reply(getdoc(ban))
+        seconds = until = None
+        if flags.d is not None:
+            if not (seconds := parse_duration(flags.d)):
+                return await event.reply(
+                    f"*{flags.d} isn't a duration*: use e.g. 30m, 2h, 7d or "
+                    "1d12h with -d, or leave it off to ban forever.*"
+                )
+            until = time.time() + seconds
         if args and not (args := args.lstrip("@")).lstrip("+").isdigit():
             return await event.reply("*Please supply a valid id to ban*")
         elif not (args or event.reply_to_message):
@@ -886,11 +904,24 @@ async def ban(event: Event, args, client):
                 f"@{ban_id} *has already been banned from using the bot.*",
                 mentions_are_lids=True,
             )
+        entry = bot.user_dict.setdefault(ban_id, {})
         if user_is_owner(user):
-            bot.user_dict.setdefault(ban_id, {}).update(fbanned=True, bannedby=user)
+            entry.update(fbanned=True, bannedby=user)
         else:
-            bot.user_dict.setdefault(ban_id, {}).update(banned=True, bannedby=user)
+            entry.update(banned=True, bannedby=user)
+        if until:
+            entry["ban_until"] = until
+        else:
+            # Forever: a leftover expiry from an old timed ban must not apply
+            entry.pop("ban_until", None)
         await save2db2(bot.user_dict, "users")
+        if until:
+            when = datetime.datetime.fromtimestamp(until).strftime("%Y-%m-%d %H:%M")
+            return await event.reply(
+                f"@{ban_id} *has been banned from using the bot for "
+                f"{format_duration(seconds)} (until {when}).*",
+                mentions_are_lids=True,
+            )
         return await event.reply(
             f"@{ban_id} *has been banned from using the bot.*",
             mentions_are_lids=True,
@@ -941,10 +972,12 @@ async def unban(event: Event, args, client):
                 "*You're currently not allowed to unban users banned by owner.*",
                 mentions_are_lids=True,
             )
+        entry = bot.user_dict.setdefault(ban_id, {})
         if user_is_banned_by_ownr(ban_id):
-            bot.user_dict.setdefault(ban_id, {}).update(fbanned=False, bannedby="")
+            entry.update(fbanned=False, bannedby="")
         else:
-            bot.user_dict.setdefault(ban_id, {}).update(banned=False, bannedby="")
+            entry.update(banned=False, bannedby="")
+        entry.pop("ban_until", None)
         await save2db2(bot.user_dict, "users")
         return await event.reply(
             f"@{ban_id} *ban has been lifted.*",

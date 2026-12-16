@@ -13,6 +13,7 @@ from bot.utils.bot_utils import LimitedDict
 from bot.utils.db_utils import save2db2
 from bot.utils.log_utils import logger
 from bot.utils.msg_utils import (
+    as_expiry,
     get_args,
     get_mentioned,
     user_is_admin,
@@ -68,6 +69,14 @@ def parse(args: str) -> tuple[bool, str]:
     return flags.c, rest
 
 
+def parse_ban_args(args: str) -> tuple[bool, str | None, str]:
+    """(community flag, the raw -d duration, the rest of args) for gban"""
+    flags, rest = get_args(
+        ["-c", "store_true"], "-d", to_parse=args or "", get_unknown=True
+    )
+    return flags.c, flags.d, rest
+
+
 async def other_ids(user: str) -> set:
     """user with the LID of their number, or the number of their LID"""
     ids = {user}
@@ -95,9 +104,86 @@ def bans(chat_id: str, community: bool = False) -> set:
     return bot.group_dict.setdefault(chat_id, {}).setdefault(key, set())
 
 
+def ban_keys(community: bool = False) -> tuple[str, str]:
+    """(ban list key, expiry dict key) of a group, or of a community"""
+    if community:
+        return "community_gbanned", "community_gban_until"
+    return "gbanned", "gban_until"
+
+
+def ban_expiries(chat_id: str, community: bool = False) -> dict:
+    """Banned id -> expiry timestamp, for a group/community's timed bans"""
+    _, until_key = ban_keys(community)
+    return bot.group_dict.setdefault(chat_id, {}).setdefault(until_key, {})
+
+
+def ban_is_expired(expiries: dict, user: str, now: float) -> bool:
+    """Whether user's timed ban (if any) has run out by now"""
+    until = as_expiry(expiries.get(user))
+    return until is not None and until <= now
+
+
+def record_ban(chat_id: str, ids, until: float | None = None, community: bool = False):
+    """
+    Bans ids from a group/community, until a timestamp or forever. Ids with
+    no expiry in the expiry dict are banned forever, so banning someone
+    again without a duration lifts any timed ban they had.
+    """
+    banned = bans(chat_id, community=community)
+    expiries = ban_expiries(chat_id, community=community)
+    for user in ids:
+        banned.add(user)
+        if until:
+            expiries[user] = until
+        else:
+            expiries.pop(user, None)
+
+
+def live_bans(chat_id: str, community: bool = False, now: float | None = None) -> set:
+    """Everyone banned from a group/community whose ban hasn't expired"""
+    key, until_key = ban_keys(community)
+    group = bot.group_dict.get(chat_id, {})
+    expiries = group.get(until_key) or {}
+    now = time.time() if now is None else now
+    return {
+        user
+        for user in (group.get(key) or ())
+        if not ban_is_expired(expiries, user, now)
+    }
+
+
+def prune_expired_bans(
+    chat_id: str, community: bool = False, now: float | None = None
+) -> bool:
+    """Drops a group/community's expired (and orphaned) timed bans"""
+    group = bot.group_dict.get(chat_id)
+    if not isinstance(group, dict):
+        return False
+    key, until_key = ban_keys(community)
+    banned, expiries = group.get(key), group.get(until_key)
+    if not expiries:
+        return False
+    now = time.time() if now is None else now
+    expired = {
+        user
+        for user in expiries
+        if user not in (banned or ()) or ban_is_expired(expiries, user, now)
+    }
+    if not expired:
+        return False
+    if isinstance(banned, set):
+        banned.difference_update(expired)
+    elif banned is not None:
+        group[key] = set(banned) - expired
+    for user in expired:
+        expiries.pop(user, None)
+    return True
+
+
 async def banned_for(group_jid) -> set:
-    """Everyone banned from a group: its own bans and its community's"""
-    banned = set(bot.group_dict.get(group_jid.User, {}).get("gbanned") or ())
+    """Everyone currently banned from a group: its own bans and its community's"""
+    changed = prune_expired_bans(group_jid.User)
+    banned = live_bans(group_jid.User)
     # Only look up the community when some community has bans
     if any(
         g.get("community_gbanned")
@@ -107,10 +193,13 @@ async def banned_for(group_jid) -> set:
         try:
             info = await bot.client.get_group_info(group_jid)
             if community := community_of(info):
-                banned |= (
-                    bot.group_dict.get(community.User, {}).get("community_gbanned")
-                    or set()
-                )
+                changed = prune_expired_bans(community.User, community=True) or changed
+                banned |= live_bans(community.User, community=True)
+        except Exception:
+            await logger(Exception)
+    if changed:
+        try:
+            await save2db2(bot.group_dict, "groups")
         except Exception:
             await logger(Exception)
     return banned

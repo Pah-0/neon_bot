@@ -137,7 +137,7 @@ Each sends buttons to pick from when several titles match (or a poll if buttons 
 - `.purge`: Mass delete messages.
 - `.mute [-a/-rm/-c] [-role <role> | -except <role>]`: Manage users whose messages are auto-deleted; `-role` mutes a role's members and `-except` mutes everyone outside a role. Admins, owner and sudo are never muted.
 - `.kick <user|@mention> [-c]`: Remove members from the group (or reply to their message); `-c` removes them from every group of the community and the community itself.
-- `.gban [user|@mention] [-c]` / `.gunban <user> [-c]`: Ban members from the group, so they're removed now and again whenever they rejoin, and their requests to join are declined, even before they've joined; with no arguments, list the banned / lift a ban. `-c` bans from (or unbans from) the whole community. Unlike `.ban`, which only stops someone using the bot.
+- `.gban [user|@mention] [-c] [-d duration]` / `.gunban <user> [-c]`: Ban members from the group, so they're removed now and again whenever they rejoin, and their requests to join are declined, even before they've joined; with no arguments, list the banned / lift a ban. `-c` bans from (or unbans from) the whole community. `-d` gives the ban a duration instead of forever (e.g. `30m`, `2h`, `7d`, `1d12h`), after which they can join again. Unlike `.ban`, which only stops someone using the bot.
 - `.add <number> [-c]`: Add people to the group by phone number, or to the community (its announcement group) with `-c`; anyone whose privacy settings block it is sent WhatsApp's own invite to join, which only they can use and which doesn't show the group's link (or the invite link if WhatsApp gives no invite).
 - `.communitylog [on|off]`: Log in this group every member who joins, leaves or is removed from its community or any of the community's groups the bot is in; changes from several groups at once (like a removal from the whole community) come as one line. Community admins only.
 - `.antilink [on|off] [-allow/-rm <domains>]`: Auto-delete messages with links from members; owner, sudo and admins are exempt, and allowed domains (and their subdomains) go through.
@@ -162,7 +162,7 @@ Each sends buttons to pick from when several titles match (or a poll if buttons 
 
 ### Owner & Dev
 - `.sudo [-a/-rm/-c]`: Manage sudo users.
-- `.ban` / `.unban`: Ban or unban a user from using the bot.
+- `.ban [user|@mention] [-d duration]` / `.unban`: Ban or unban a user from using the bot. `-d` bans for a duration instead of forever (e.g. `30m`, `2h`, `7d`, `1d12h`); the ban lifts itself when it runs out.
 - `.pause [on/off]`: Make the bot ignore non-owners.
 - `.rss`: Manage RSS feed subscriptions.
 - `.reddit`: Manage Reddit feed subscriptions (posts are fetched from the Arctic Shift API).

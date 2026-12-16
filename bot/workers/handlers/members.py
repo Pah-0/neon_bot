@@ -1,3 +1,4 @@
+import time
 from inspect import getdoc
 
 import aiohttp
@@ -6,25 +7,37 @@ from neonize.proto.waE2E.WAWebProtobufsE2E_pb2 import GroupInviteMessage, Messag
 from neonize.utils.enum import ParticipantChange, ParticipantRequestChange
 
 from bot import bot, jid
+from bot.others.exceptions import ArgumentParserError
 from bot.utils.db_utils import save2db2
 from bot.utils.events import Event
 from bot.utils.group_utils import (
     ADD_ERRORS,
     admin_check,
+    ban_expiries,
     banned_for,
     bans,
     community_of,
     find_member,
+    live_bans,
     member_ids,
     other_ids,
     parse,
+    parse_ban_args,
     protected,
+    prune_expired_bans,
+    record_ban,
     remove,
     tag,
     targets,
 )
 from bot.utils.log_utils import logger
-from bot.utils.msg_utils import user_is_admin, user_is_privileged
+from bot.utils.msg_utils import (
+    as_expiry,
+    format_duration,
+    parse_duration,
+    user_is_admin,
+    user_is_privileged,
+)
 
 
 async def kick(event: Event, args, client):
@@ -55,10 +68,12 @@ async def kick(event: Event, args, client):
         await event.reply(f"*Error:*\n{e}")
 
 
-async def kick_or_ban(event: Event, client, group_info, ids: list, ban: bool):
+async def kick_or_ban(
+    event: Event, client, group_info, ids: list, ban: bool, until: float | None = None
+):
     participants = group_info.Participants
     to_remove, notes = [], []
-    banned = bans(event.chat.id) if ban else set()
+    span = f" for {format_duration(round(until - time.time()))}" if until else ""
     for user in ids:
         member = find_member(user, participants)
         if member is None:
@@ -66,14 +81,14 @@ async def kick_or_ban(event: Event, client, group_info, ids: list, ban: bool):
                 notes.append(f"*{user} isn't in this group.*")
                 continue
             # Banned before they join: keep both their number and LID
-            banned.update(await other_ids(user))
-            notes.append(f"*{user} isn't in the group, but is banned from it.*")
+            record_ban(event.chat.id, await other_ids(user), until)
+            notes.append(f"*{user} isn't in the group, but is banned from it{span}.*")
             continue
         if protected(member, participants):
             notes.append("*Owner, sudoers, group admins and the bot can't be removed.*")
             continue
         if ban:
-            banned.update(member_ids(member))
+            record_ban(event.chat.id, member_ids(member), until)
         to_remove.append(member)
     failed = await remove(client, event.chat.jid, to_remove) if to_remove else []
     for member in to_remove:
@@ -81,7 +96,7 @@ async def kick_or_ban(event: Event, client, group_info, ids: list, ban: bool):
         if member in failed:
             notes.append(f"*Couldn't remove* {mention}.")
         elif ban:
-            notes.append(f"{mention} *is banned from this group.*")
+            notes.append(f"{mention} *is banned from this group{span}.*")
         else:
             notes.append(f"{mention} *was removed.*")
     if ban:
@@ -92,11 +107,14 @@ async def kick_or_ban(event: Event, client, group_info, ids: list, ban: bool):
         )
 
 
-async def community_remove(event: Event, client, parent, ids: list, ban: bool):
+async def community_remove(
+    event: Event, client, parent, ids: list, ban: bool, until: float | None = None
+):
     """
     Removes ids from every group of the community the bot is admin in, then
     from the community itself; with ban, they're kept out of all of them
     """
+    span = f" for {format_duration(round(until - time.time()))}" if until else ""
     removed = {user: [] for user in ids}
     skipped, protected_ids = [], set()
     # Each user's JID as the groups know it, for removing them from the
@@ -143,10 +161,9 @@ async def community_remove(event: Event, client, parent, ids: list, ban: bool):
             pass
     notes = []
     if ban:
-        banned = bans(parent.User, community=True)
         for user in ids:
             if user not in protected_ids:
-                banned.update(await other_ids(user))
+                record_ban(parent.User, await other_ids(user), until, community=True)
         await save2db2(bot.group_dict, "groups")
     for user in ids:
         if user in protected_ids:
@@ -155,7 +172,7 @@ async def community_remove(event: Event, client, parent, ids: list, ban: bool):
         where = (
             f"from {len(removed[user])} group(s)" if removed[user] else "from no groups"
         )
-        what = "banned from the community and removed" if ban else "removed"
+        what = f"banned from the community{span} and removed" if ban else "removed"
         notes.append(f"*{user}:* {what} {where}.")
     if skipped:
         notes.append(f"_Skipped (I'm not admin there): {', '.join(skipped)}_")
@@ -166,38 +183,58 @@ async def gban(event: Event, args, client):
     """
     [Owner | Sudo | Admin] Ban members from this group: they're removed,
     removed again whenever they rejoin, and their requests to join are
-    declined, until gunban. Group only; the bot must be a group admin.
-    Someone who isn't in the group yet can be banned by number. With no
-    arguments, lists the banned.
+    declined, until gunban or a -d duration runs out. Group only; the bot
+    must be a group admin. Someone who isn't in the group yet can be banned
+    by number. With no arguments, lists the banned.
 
-    Usage: gban user_id/@mention ... [-c] (or reply to a member's message)
+    Usage: gban user_id/@mention ... [-c] [-d duration] (or reply to a member's message)
         -c : ban them from this group's whole community: removed from every
             group of it the bot is admin in, and kept out of all of them
             (community admins only)
+        -d duration : ban them only for that long, like 30m, 2h, 7d or
+            1d12h, instead of forever
 
     user_id: phone number with country code (leading + optional) or lid
     """
-    community, rest = parse(args)
+    try:
+        community, raw_duration, rest = parse_ban_args(args)
+    except ArgumentParserError:
+        return await event.reply(getdoc(gban))
     group_info, parent = await admin_check(event, client, community)
     if not group_info:
         return
+    until = None
+    if raw_duration is not None and not (seconds := parse_duration(raw_duration)):
+        return await event.reply(
+            f"*{raw_duration} isn't a duration*: use e.g. 30m, 2h, 7d or 1d12h "
+            f"with -d, or leave it off to ban forever.*\n\n{getdoc(gban)}"
+        )
+    if raw_duration is not None:
+        until = time.time() + seconds
     ids = targets(event, rest)
     if not ids:
-        banned = bot.group_dict.get(
-            parent.User if community else event.chat.id, {}
-        ).get("community_gbanned" if community else "gbanned")
+        chat_id = parent.User if community else event.chat.id
+        if prune_expired_bans(chat_id, community=community):
+            await save2db2(bot.group_dict, "groups")
+        banned = live_bans(chat_id, community=community)
         where = "this community" if community else "this group"
         if not banned:
             return await event.reply(
                 f"*No one is banned from {where}.*\n\n{getdoc(gban)}"
             )
-        listed = "\n".join(f"• {u}" for u in sorted(banned))
-        return await event.reply(f"*Banned from {where} (ids):*\n{listed}")
+        expiries = ban_expiries(chat_id, community=community)
+        lines = []
+        for user in sorted(banned):
+            line = f"• {user}"
+            if (exp := as_expiry(expiries.get(user))) is not None:
+                line += f" (expires in {format_duration(int(exp - time.time()))})"
+            lines.append(line)
+        return await event.reply(f"*Banned from {where} (ids):*\n" + "\n".join(lines))
     try:
         if community:
-            await community_remove(event, client, parent, ids, ban=True)
+            await community_remove(event, client, parent, ids, ban=True, until=until)
         else:
-            await kick_or_ban(event, client, group_info, ids, ban=True)
+            await kick_or_ban(event, client, group_info, ids, ban=True, until=until)
     except Exception as e:
         await logger(Exception)
         await event.reply(f"*Error:*\n{e}")
@@ -230,15 +267,21 @@ async def gunban(event: Event, args, client):
     ids = targets(event, rest)
     if not ids:
         return await event.reply(getdoc(gunban))
-    banned = bans(parent.User, community=True) if community else bans(event.chat.id)
+    chat_id = parent.User if community else event.chat.id
+    prune_expired_bans(chat_id, community=community)
+    banned = bans(chat_id, community=community)
+    expiries = ban_expiries(chat_id, community=community)
     where = "this community" if community else "this group"
     notes = []
     for user in ids:
         if user not in banned:
             notes.append(f"*{user} isn't banned from {where}.*")
             continue
-        # Their other id (number or LID) goes too
-        banned.difference_update(await other_ids(user))
+        # Their other id (number or LID) goes too, expiry and all
+        others = await other_ids(user)
+        banned.difference_update(others)
+        for other in others:
+            expiries.pop(other, None)
         notes.append(f"*{user} can join {where} again.*")
     await save2db2(bot.group_dict, "groups")
     await event.reply("\n".join(notes))
@@ -272,7 +315,7 @@ async def add(event: Event, args, client):
 
     banned = await banned_for(event.chat.jid)
     if community:
-        banned |= bot.group_dict.get(parent.User, {}).get("community_gbanned") or set()
+        banned |= live_bans(parent.User, community=True)
 
     notes = []
     allowed = []

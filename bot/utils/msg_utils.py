@@ -3,6 +3,7 @@ import asyncio
 import html
 import logging
 import re
+import time
 import traceback
 from functools import partial
 
@@ -131,20 +132,37 @@ def user_is_afk(user: str) -> bool:
     return bool(get_afk_status(user))
 
 
+def as_expiry(value) -> float | None:
+    """A stored ban expiry as a timestamp, or None when it's permanent/unset"""
+    try:
+        return float(value) if value is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def ban_expired(entry: dict) -> bool:
+    """Whether a user's ban (its ban_until, if any) has run out"""
+    until = as_expiry(entry.get("ban_until"))
+    return until is not None and until <= time.time()
+
+
 def user_is_allowed(user: str | int) -> bool:
     user = str(user)
-    return not (
-        bot.user_dict.get(user, {}).get("banned", False)
-        or bot.user_dict.get(user, {}).get("fbanned", False)
-        or user in conf.BANNED_USERS
-    )
+    if user in conf.BANNED_USERS:
+        return False
+    entry = bot.user_dict.get(user, {})
+    if not (entry.get("banned", False) or entry.get("fbanned", False)):
+        return True
+    # A timed ban (ban_until) stops counting once it has run out
+    return ban_expired(entry)
 
 
 def user_is_banned_by_ownr(user: str | int) -> bool:
     user = str(user)
-    return (
-        bot.user_dict.get(user, {}).get("fbanned", False) or user in conf.BANNED_USERS
-    )
+    if user in conf.BANNED_USERS:
+        return True
+    entry = bot.user_dict.get(user, {})
+    return bool(entry.get("fbanned", False)) and not ban_expired(entry)
 
 
 def user_is_dev(user: str) -> bool:
@@ -403,6 +421,67 @@ async def clean_reply(event, reply, func, *args, **kwargs):
     return await pfunc()
 
 
+DURATION_UNITS = {
+    "s": 1,
+    "sec": 1,
+    "secs": 1,
+    "second": 1,
+    "seconds": 1,
+    "m": 60,
+    "min": 60,
+    "mins": 60,
+    "minute": 60,
+    "minutes": 60,
+    "h": 3600,
+    "hr": 3600,
+    "hrs": 3600,
+    "hour": 3600,
+    "hours": 3600,
+    "d": 86400,
+    "day": 86400,
+    "days": 86400,
+    "w": 604800,
+    "wk": 604800,
+    "wks": 604800,
+    "week": 604800,
+    "weeks": 604800,
+}
+DURATION_TOKEN_RE = re.compile(r"(\d+)\s*([a-z]+)")
+# Longer than this, ban forever instead of picking a date
+MAX_DURATION = 100 * 365 * 86400
+
+
+def parse_duration(text: str) -> int | None:
+    """
+    Seconds in a duration like 30m, 2h, 7d or 1d12h, or None. Months and
+    years aren't taken, since their length varies.
+    """
+    if not text:
+        return None
+    text = text.strip().lower()
+    total, pos = 0, 0
+    while pos < len(text):
+        if text[pos].isspace():
+            pos += 1
+            continue
+        match = DURATION_TOKEN_RE.match(text, pos)
+        if not match or match.group(2) not in DURATION_UNITS:
+            return None
+        total += int(match.group(1)) * DURATION_UNITS[match.group(2)]
+        pos = match.end()
+    return total if 0 < total <= MAX_DURATION else None
+
+
+def format_duration(seconds: int) -> str:
+    """A duration in seconds as 1d12h30m15s, largest units first"""
+    parts = []
+    for unit, size in (("d", 86400), ("h", 3600), ("m", 60), ("s", 1)):
+        if seconds >= size:
+            parts.append(f"{seconds // size}{unit}")
+            seconds %= size
+    return "".join(parts) or "0s"
+
+
 class ThrowingArgumentParser(argparse.ArgumentParser):
     def error(self, message):
         raise ArgumentParserError(message)
@@ -424,7 +503,12 @@ def get_args(*args, to_parse: str, get_unknown=False):
                 parser.add_argument(arg[0], action=arg[1], required=False)
         else:
             parser.add_argument(arg, type=str, required=False)
-    flag, unknowns = parser.parse_known_args(line_split(to_parse))
+    try:
+        flag, unknowns = parser.parse_known_args(line_split(to_parse))
+    except argparse.ArgumentError as e:
+        # e.g. a flag like -d with no value: argparse raises this itself
+        # rather than going through ThrowingArgumentParser.error
+        raise ArgumentParserError(str(e)) from e
     if get_unknown:
         unknown = " ".join(map(str, unknowns))
         return flag, unknown

@@ -124,7 +124,7 @@ async def manage_cmds(event, args, client):
 {pre}setname - *[Owner | Sudo] Set the name the bot calls someone by*
 {pre}pause - *[Owner] Pauses/Unpauses bot*
 {pre}logs - *[Owner] Get bot logs*
-{pre}ban - *[Owner | Sudo] Prevent a user from using bot*
+{pre}ban - *[Owner | Sudo] Prevent a user from using bot (optional -d duration, e.g. 7d)*
 {pre}unban - *[Owner | Sudo] Unban a user*
 {pre}rss - *[Owner | Sudo] Setup bot to auto post RSS feeds*
 {pre}reddit - *[Owner | Sudo] Setup bot to auto post Reddit feeds*
@@ -135,7 +135,7 @@ async def manage_cmds(event, args, client):
 
 *Members:*
 {pre}kick - *[Owner | Sudo | Admin] Remove members from the group (-c from the whole community)*
-{pre}gban - *[Owner | Sudo | Admin] Ban members from the group: removed now and whenever they rejoin (-c for the whole community; no arguments lists them)*
+{pre}gban - *[Owner | Sudo | Admin] Ban members from the group: removed now and whenever they rejoin (-c for the whole community, -d duration to expire, no arguments lists them)*
 {pre}gunban - *[Owner | Sudo | Admin] Lift a group ban (-c a community ban)*
 {pre}add - *[Owner | Sudo | Admin] Add people to the group by number, or -c to the community (sends an invite to join if their privacy blocks it)*
 {pre}communitylog - *[Owner | Sudo | Community admin] Log here who joins, leaves or is removed from this community and its groups (on/off)*
