@@ -1531,9 +1531,7 @@ async def audio_sticker(event: Event, args: str, client):
     except (ValueError, RuntimeError):
         # ffmpeg/neonize rejecting the media (e.g. no usable audio in it):
         # the user's media, not a bot bug, so no #ERROR report
-        await event.reply(
-            "*Couldn't process that media. It may have no usable audio.*"
-        )
+        await event.reply("*Couldn't process that media. It may have no usable audio.*")
         await event.react("❌")
     except Exception:
         await logger(Exception)

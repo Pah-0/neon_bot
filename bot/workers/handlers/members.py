@@ -73,7 +73,11 @@ async def kick_or_ban(
 ):
     participants = group_info.Participants
     to_remove, notes = [], []
-    span = f" for {format_duration(round(until - time.time()))}" if until else ""
+    span = f" for {
+        format_duration(
+            round(
+                until -
+                time.time()))}" if until else ""
     for user in ids:
         member = find_member(user, participants)
         if member is None:
@@ -114,7 +118,11 @@ async def community_remove(
     Removes ids from every group of the community the bot is admin in, then
     from the community itself; with ban, they're kept out of all of them
     """
-    span = f" for {format_duration(round(until - time.time()))}" if until else ""
+    span = f" for {
+        format_duration(
+            round(
+                until -
+                time.time()))}" if until else ""
     removed = {user: [] for user in ids}
     skipped, protected_ids = [], set()
     # Each user's JID as the groups know it, for removing them from the
