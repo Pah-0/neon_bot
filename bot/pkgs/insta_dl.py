@@ -611,27 +611,50 @@ async def _download_file(
                     await progress_callback(done, total, dest)
 
 
-def _sniff_media_type(path: str) -> str | None:
-    """Returns "video" or "image" from the file's first bytes, None if unknown."""
+def _sniff_format(path: str) -> str | None:
+    """jpg/png/webp/heic/avif/mp4 from the file's first bytes, None if unknown."""
     with open(path, "rb") as f:
         head = f.read(12)
-    if head[:3] == b"\xff\xd8\xff" or head[:8] == b"\x89PNG\r\n\x1a\n":
-        return "image"
+    if head[:3] == b"\xff\xd8\xff":
+        return "jpg"
+    if head[:8] == b"\x89PNG\r\n\x1a\n":
+        return "png"
     if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
-        return "image"
+        return "webp"
     if head[4:8] == b"ftyp":
-        if head[8:12] in (b"heic", b"heix", b"heif", b"mif1", b"avif"):
-            return "image"
-        return "video"
+        if head[8:12] in (b"heic", b"heix", b"heif", b"mif1"):
+            return "heic"
+        if head[8:12] == b"avif":
+            return "avif"
+        return "mp4"
     return None
 
 
+def _sniff_media_type(path: str) -> str | None:
+    """Returns "video" or "image" from the file's first bytes, None if unknown."""
+    fmt = _sniff_format(path)
+    if fmt is None:
+        return None
+    return "video" if fmt == "mp4" else "image"
+
+
 def _fix_media_type(item: DownloadResult) -> None:
-    """snapsave labels photos as videos: trust the downloaded file instead."""
+    """snapsave labels photos as videos: trust the downloaded file instead.
+
+    Also names images by their actual format: the CDN serves webp/heic/avif
+    renditions for some posts, and calling them .jpg mislabels the file.
+    """
     actual = _sniff_media_type(item.local_path)
-    if not actual or actual == item.media_type:
+    if not actual:
         return
-    ext = "mp4" if actual == "video" else "jpg"
+    if actual != item.media_type:
+        ext = "mp4" if actual == "video" else (_sniff_format(item.local_path) or "jpg")
+    elif actual == "image":
+        ext = _sniff_format(item.local_path)
+        if not ext or os.path.splitext(item.local_path)[1].lstrip(".") == ext:
+            return
+    else:
+        return
     dest = f"{os.path.splitext(item.local_path)[0]}.{ext}"
     os.replace(item.local_path, dest)
     item.local_path = dest
