@@ -1378,9 +1378,11 @@ async def audio_stickerize_album(
         audios = [audio] * len(files)
     else:
         audios = [
-            data
-            if m.video or (m.document and m.document.mimetype.startswith("video"))
-            else None
+            (
+                data
+                if m.video or (m.document and m.document.mimetype.startswith("video"))
+                else None
+            )
             for m, data in zip(targets, files)
         ]
         if not any(audios):
