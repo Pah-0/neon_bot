@@ -639,6 +639,46 @@ class Event(BaseEvent):
         msg = self.gen_new_msg(response)
         return construct_event(msg)
 
+    async def reply_audio_stickerpack(
+        self,
+        files: list,
+        audios: list,
+        quote: bool = True,
+        packname: str = "",
+        publisher: str = "",
+        crop: bool = False,
+        animated_gif: bool = False,
+        quality: int = 75,
+        compression_level: int = 4,
+        enforce_full_duration: bool = True,
+        min_quality: int = 30,
+        trim: float = 0.0,
+        passthrough: bool = False,
+        audio_max_seconds: float = 10.0,
+        add_msg_secret: bool = False,
+    ) -> Event:
+        quoted = self._get_quoted() if quote else None
+        responses = await self.client.send_audio_stickerpack(
+            self.chat.jid,
+            files,
+            audios,
+            quoted=quoted,
+            packname=packname,
+            publisher=publisher,
+            crop=crop,
+            animated_gif=animated_gif,
+            quality=quality,
+            compression_level=compression_level,
+            enforce_full_duration=enforce_full_duration,
+            min_quality=min_quality,
+            trim=trim,
+            passthrough=passthrough,
+            audio_max_seconds=audio_max_seconds,
+            add_msg_secret=add_msg_secret,
+        )
+        msg = self.gen_new_msg(responses[-1])
+        return construct_event(msg)
+
     async def reply_stickerpack(
         self,
         files: list,

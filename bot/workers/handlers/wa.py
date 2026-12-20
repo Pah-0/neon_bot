@@ -205,7 +205,7 @@ async def tools(event: Event, args: str, client):
             f"*Stickers:*{s}"
             f"{pre}kang - *Kang a replied sticker*{s}"
             f"{pre}sticker ({pre}s) - *Turn images/videos/gifs/albums into stickers*{s}"
-            f"{pre}asticker - *Create an audio sticker from an image + audio pair*{s}"
+            f"{pre}asticker - *Create an audio sticker from an image + audio pair, or an audio sticker pack from an album*{s}"
             f"{pre}stick2img ({pre}img) - *Turn a sticker into an image/gif*{s}"
             f"{pre}stick2audio - *Resend the audio from a replied audio sticker (-mp3 to convert it to mp3)*{s}"
             f"{s}"
@@ -1345,6 +1345,67 @@ async def _sticker_audio(replied: Event) -> AudioMessage | None:
     return audio
 
 
+async def audio_stickerize_album(
+    event: Event, args, crop, forced, quality, compression_level, trim, session
+):
+    """
+    Turn a replied album into an audio sticker pack. With a session, every
+    sticker gets the session's sound; without one, each video keeps its own
+    sound and the rest are silent.
+    """
+    replied = event.reply_to_message
+    async with event.react("🗂️"):
+        medias = await get_messages_by_album_id(event.chat.id, replied.id)
+    if not medias:
+        return await event.reply("*Replied album media(s) could not be retrieved.*")
+    medias.reverse()  # the store returns newest first; packs read oldest first
+    targets = []
+    for m in medias:
+        media = m.sticker or m.image or m.video or m.document
+        if media and media.mimetype.startswith(("audio", "image", "video")):
+            targets.append(m)
+    if not targets:
+        return await event.reply("*Replied album has no image/video/sticker media.*")
+    async with event.react("📥"):
+        files = await asyncio.gather(*(m.download() for m in targets))
+        if session is not None:
+            if session.get("audio_media"):
+                audio = await dd_media(session["audio_media"], MediaType.MediaAudio)
+            else:
+                audio = await session["audio_msg"].download()
+    if session is not None:
+        del audio_sticker_sessions[event.chat.id]
+        audios = [audio] * len(files)
+    else:
+        audios = [
+            data
+            if m.video or (m.document and m.document.mimetype.startswith("video"))
+            else None
+            for m, data in zip(targets, files)
+        ]
+        if not any(audios):
+            return await event.reply(
+                "*That album has no videos with audio. Start a session with "
+                f"`{conf.CMD_PREFIX}asticker --audio` first, then reply to the album.*"
+            )
+    bot.client.me = me = await bot.client.get_me()
+    async with event.react("👩‍🏭"):
+        return await event.reply_audio_stickerpack(
+            files,
+            audios,
+            quote=True,
+            packname=(args or random.choice((enquip(), enquip4()))),
+            publisher=me.PushName,
+            crop=crop,
+            animated_gif=forced,
+            quality=quality,
+            compression_level=compression_level,
+            enforce_full_duration=True,
+            min_quality=20,
+            trim=trim,
+        )
+
+
 async def audio_sticker(event: Event, args: str, client):
     """
     Create an audio sticker from an image + audio pair.
@@ -1357,6 +1418,11 @@ async def audio_sticker(event: Event, args: str, client):
         -c/--cancel                                  cancel the session
         Then reply to an image/video/sticker with `.asticker` to combine
         the session's audio with the replied media as the sticker target.
+
+    Album path: reply to an album to make an audio sticker pack instead of
+    a single sticker. With a session, every sticker gets the session's
+    sound; without one, each video keeps its own sound and the rest are
+    silent. Pack sounds are capped at 10 seconds.
 
     Arguments:
         name: sticker (or pack) name [Optional]; random if not given
@@ -1455,6 +1521,10 @@ async def audio_sticker(event: Event, args: str, client):
                     "Reply to a video with audio, or use `--audio` to begin a session.\n"
                     "For help send .asticker -h"
                 )
+            if replied.short_name == "album":
+                return await audio_stickerize_album(
+                    event, args, crop, forced, quality, compression_level, trim, None
+                )
             media = replied.video or replied.document
             if not (media and media.mimetype.startswith("video")):
                 return await event.reply("*Replied message is not a video.*")
@@ -1487,6 +1557,10 @@ async def audio_sticker(event: Event, args: str, client):
         if not (replied := event.reply_to_message):
             return await event.reply(
                 "Reply to an image/video/sticker to use as the sticker target."
+            )
+        if replied.short_name == "album":
+            return await audio_stickerize_album(
+                event, args, crop, forced, quality, compression_level, trim, session
             )
         media = replied.sticker or replied.image or replied.video or replied.document
         if not (media and media.mimetype.startswith(("audio", "image", "video"))):
