@@ -785,11 +785,18 @@ class Event(BaseEvent):
     def get_replied_msg(self) -> Event | None:
         if not (self._context_info and self._context_info.stanzaID):
             return
-        if self._context_info.remoteJID:
+        # Some clients build the quoted context wrong (no "@" in remoteJID
+        # or participant, or an empty id): fall back to this chat/the sender
+        # instead of crashing event construction for the whole message
+        if "@" in (self._context_info.remoteJID or ""):
             chat_id, server = self._context_info.remoteJID.split("@", maxsplit=1)
         else:
+            if self._context_info.remoteJID:
+                _log_.warning(
+                    "unknown remoteJID format: " + str(self._context_info.remoteJID)
+                )
             chat_id = self.chat.id
-            server = self.chat.server
+            server = self.chat.server or "s.whatsapp.net"
         participant = participant_server = ""
         if (participant := self._context_info.participant) and "@" in participant:
             participant, participant_server = self._context_info.participant.split(
@@ -797,6 +804,10 @@ class Event(BaseEvent):
             )
         elif participant:
             _log_.warning("unknown participant format: " + str(participant))
+            participant = ""
+        if not participant:
+            participant = self.from_user.id or self.user.id
+            participant_server = self.from_user.server or self.user.server
 
         msg = construct_message(
             chat_id,
