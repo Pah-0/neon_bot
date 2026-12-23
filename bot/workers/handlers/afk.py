@@ -55,37 +55,41 @@ async def afk_helper(event, args, client):
         ):
             user = replied.from_user.id
             if afk_dict.get("is_link"):
+                # the linked id's record is the real one; it may be gone
                 afk_dict = get_afk_status(afk_dict.get("lid"))
-            user_name = afk_dict.get("user_name")
-            reason = afk_dict.get("reason")
-            since = time_formatter(time.time() - afk_dict.get("time"))
-            if afk_media := afk_dict.get("msg"):
-                reply_ = None
-                if afk_dict.get("msg_wc"):
-                    afk_media.caption = afk_message.format(user_name, reason, since)
-                else:
-                    reply_ = await event.reply(
-                        afk_message.format(user_name, reason, since)
-                    )
-                await (reply_ or event).reply(message=afk_media)
+            if afk_dict:
+                alt_user = afk_dict.get("lid") or user
+                user_name = afk_dict.get("user_name")
+                reason = afk_dict.get("reason")
+                since = time_formatter(time.time() - afk_dict.get("time"))
+                if afk_media := afk_dict.get("msg"):
+                    reply_ = None
+                    if afk_dict.get("msg_wc"):
+                        afk_media.caption = afk_message.format(user_name, reason, since)
+                    else:
+                        reply_ = await event.reply(
+                            afk_message.format(user_name, reason, since)
+                        )
+                    await (reply_ or event).reply(message=afk_media)
 
-            else:
-                await event.reply(afk_message.format(user_name, reason, since))
-            replied_jid = jid.build_jid(afk_dict.get("lid", ""), "lid")
-            patch_msg_sender(replied.message, replied.user.jid, replied_jid)
-            reply = await replied.reply(
-                text=event.text,
-                reply_privately=True,
-                message=event.media,
-                mentions_are_lids=event.lid_address,
-            )
-            await asyncio.sleep(1)
-            await event.reply(
-                f"*@{event.user.id} replied to your message while you were AFK!*",
-                to=replied_jid,
-                reply_privately=True,
-                # mentions_are_lids=event.lid_address,
-            )
+                else:
+                    await event.reply(afk_message.format(user_name, reason, since))
+                replied_jid = jid.build_jid(afk_dict.get("lid", ""), "lid")
+                patch_msg_sender(replied.message, replied.user.jid, replied_jid)
+                reply = await replied.reply(
+                    text=event.text,
+                    reply_privately=True,
+                    message=event.media,
+                    mentions_are_lids=event.lid_address,
+                )
+                await asyncio.sleep(1)
+                await event.reply(
+                    f"*@{event.user.id} replied to your message while you were AFK!*",
+                    to=replied_jid,
+                    reply_privately=True,
+                    # mentions_are_lids=event.lid_address,
+                )
+                reped.append(user)
         mentioned_users = get_mentioned(event.text or event.caption or "")
         while mentioned_users:
             user = mentioned_users[0]
@@ -96,7 +100,11 @@ async def afk_helper(event, args, client):
                 mentioned_users.pop(0)
                 continue
             if afk_dict.get("is_link"):
+                # the linked id's record is the real one; it may be gone
                 afk_dict = get_afk_status(afk_dict.get("lid"))
+                if not afk_dict:
+                    mentioned_users.pop(0)
+                    continue
             alt_user = afk_dict.get("lid") or user
             if replied and (
                 replied.from_user.id == user or replied.from_user.id == alt_user

@@ -78,7 +78,13 @@ def find_role_mentions(text, roles):
 
 
 def get_afk_status(user: str) -> dict:
-    return bot.user_dict.get(user, {}).get("afk", {})
+    """The user's AFK record, or {} when not AFK.
+
+    Cleared records are stored as False (see afk_helper), so anything that
+    is not a dict counts as not AFK here.
+    """
+    afk = bot.user_dict.get(user, {}).get("afk", {})
+    return afk if isinstance(afk, dict) else {}
 
 
 def get_mentioned(text: str):
