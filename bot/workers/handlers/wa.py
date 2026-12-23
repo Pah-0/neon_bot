@@ -211,6 +211,7 @@ async def tools(event: Event, args: str, client):
             f"{s}"
             f"{pre}undel - *Resend recently deleted messages*{s}"
             f"{pre}history - *Show the edit history of a replied message*{s}"
+            f"{pre}history_toggle - *[Owner | Sudo | Admin] Turn .undel/.history on or off in this group (on/off)*{s}"
         )
         await event.reply(space_commands(msg, pre))
     except Exception:
@@ -1707,6 +1708,51 @@ async def sticker_to_audio(event: Event, args: str, client):
         await event.react("❌")
 
 
+async def history_toggle(event: Event, args: str, client):
+    """
+    [Owner | Sudo | Admin] Turn .undel and .history on or off in this
+    group. Group only, per group. This only gates those two commands: the
+    bot keeps storing messages for its other features (albums, sticker
+    packs, objection...), and already stored messages stay stored. With
+    no argument, shows the current state.
+    Arguments:
+        on/enable | off/disable
+    """
+    if not event.chat.is_group:
+        return await event.react("🚫")
+    user = event.from_user.id
+    try:
+        group_info = await client.get_group_info(event.chat.jid)
+        if not user_is_privileged(user) and not user_is_admin(
+            user, group_info.Participants
+        ):
+            return await event.react("🚫")
+        word = (args or "").strip().casefold()
+        settings = bot.group_dict.setdefault(event.chat.id, {})
+        if not word:
+            state = "off" if settings.get("no_history") else "on"
+            return await event.reply(
+                f"*.undel and .history are {state} in this group.*\n"
+                f"Use `{conf.CMD_PREFIX}history_toggle on|off` to change it."
+            )
+        if word not in ("on", "enable", "off", "disable"):
+            return await event.reply(history_toggle.__doc__)
+        enable = word in ("on", "enable")
+        if enable == (not settings.get("no_history")):
+            return await event.reply(
+                f"*.undel and .history are already {'on' if enable else 'off'}.*"
+            )
+        settings["no_history"] = not enable
+        await save2db2(bot.group_dict, "groups")
+        return await event.reply(
+            f"*.undel and .history are now {'enabled' if enable else 'disabled'} "
+            f"in this group.*"
+        )
+    except Exception:
+        await logger(Exception)
+        await event.react("❌")
+
+
 async def undelete(event: Event, args: str, client):
     """
     Resend recently deleted messages in this group. Group only.
@@ -1722,6 +1768,8 @@ async def undelete(event: Event, args: str, client):
             return
         if not user_is_allowed(user):
             return await event.react("⛔")
+    if bot.group_dict.get(event.chat.id, {}).get("no_history"):
+        return await event.reply("*.undel is disabled in this group.*")
     try:
         amount = None
         mentioned_ = False
@@ -1831,6 +1879,8 @@ async def edit_history(event: Event, args: str, client):
             return
         if not user_is_allowed(user):
             return await event.react("⛔")
+    if bot.group_dict.get(event.chat.id, {}).get("no_history"):
+        return await event.reply("*.history is disabled in this group.*")
     try:
         if not (replied := event.reply_to_message):
             return await event.reply(
@@ -4327,6 +4377,7 @@ bot.add_handler(get_notes, "get")
 bot.add_handler(repeat, "repeat")
 bot.add_handler(undelete, "undel")
 bot.add_handler(edit_history, "history")
+bot.add_handler(history_toggle, "history_toggle")
 bot.add_handler(get_rules, "rules")
 bot.add_handler(pin_message, "pin")
 bot.add_handler(tikmate, "tikmate")

@@ -151,6 +151,7 @@ Each sends buttons to pick from when several titles match (or a poll if buttons 
 - `.enable` / `.disable`: Enable or disable bot replies in a group.
 - `.undel`: Retrieve deleted messages.
 - `.history`: Show the edit history of a replied message.
+- `.history_toggle [on|off]`: Owner, sudo or group admin only: turn `.undel` and `.history` on or off in this group (per group; no argument shows the state). Only gates those commands; the message store itself keeps working for other features.
 - `.del`: Delete a replied bot message.
 - `.gc_info`: Get the group's owner, creation date, id and admins.
 
