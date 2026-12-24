@@ -105,13 +105,26 @@ async def afk_helper(event, args, client):
                 if not afk_dict:
                     mentioned_users.pop(0)
                     continue
-            alt_user = afk_dict.get("lid") or user
+            lid_user = afk_dict.get("lid") or user
             if replied and (
-                replied.from_user.id == user or replied.from_user.id == alt_user
+                replied.from_user.id == user or replied.from_user.id == lid_user
             ):
                 mentioned_users.pop(0)
                 continue
-            user_jid = jid.build_jid(alt_user)
+            # afk_dict["lid"] and from_user.hid are LID ids, while a mention
+            # may be a phone number. Build the DM JID on the matching server;
+            # a LID on s.whatsapp.net makes WhatsApp reject the send.
+            user_jid = jid.build_jid(
+                lid_user,
+                "lid"
+                if afk_dict.get("is_link") or afk_dict.get("lid")
+                else "s.whatsapp.net",
+            )
+            alt_user = (
+                user_jid.User
+                if user_jid.Server != "lid"
+                else ((await bot.client.get_pn_from_lid(user_jid)).User or lid_user)
+            )
             user_name = afk_dict.get("user_name")
             reason = afk_dict.get("reason")
             since = time_formatter(time.time() - afk_dict.get("time"))
