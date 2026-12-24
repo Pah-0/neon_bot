@@ -76,9 +76,7 @@ async def send_buttons(
         if footer:
             interactive.footer.text = footer
         if quoted is not None:
-            interactive.contextInfo.MergeFrom(
-                bot.client._make_quoted_message(quoted)
-            )
+            interactive.contextInfo.MergeFrom(bot.client._make_quoted_message(quoted))
         response = await bot.client.send_message(
             chat, Message(interactiveMessage=interactive)
         )
