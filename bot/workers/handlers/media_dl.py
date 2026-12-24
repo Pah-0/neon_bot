@@ -24,6 +24,7 @@ from bot.pkgs.spotify_dl import (
 from bot.pkgs.tiktok_dl import is_valid_tiktok_url, resolve_short_url
 from bot.pkgs.twitter_dl import is_valid_twitter_url
 from bot.utils.bot_utils import image_to_png, read_binary, sync_to_async
+from bot.utils.buttons import choose, sender_ids
 from bot.utils.events import Event
 from bot.utils.log_utils import group_logger, log, logger
 from bot.utils.media_dl_utils import Listener as MediaListener
@@ -48,6 +49,46 @@ from bot.utils.ytdl_utils import (
 # 100 tracks).
 MAX_PLAYLIST_ITEMS = 25
 ALL_TRACKS_RE = re.compile(r"(?<!\S)#all(?!\S)", re.IGNORECASE)
+SELECT_RE = re.compile(r"(?<!\S)#select(?!\S)", re.IGNORECASE)
+# How long #select buttons wait for the sender before the default quality
+# is downloaded anyway
+SELECT_TIMEOUT = 120
+
+
+async def _choose_quality(event: Event, options: dict[str, str]) -> str | None:
+    """
+    Ask event's sender to pick one of options ({key: label}) with buttons;
+    their key, or None on timeout/failure (callers then use the default).
+    Only the sender of the original message may press.
+    """
+    if len(options) <= 1:
+        return next(iter(options), None)
+    try:
+        return await choose(
+            event.chat.jid,
+            f"*Select a quality.* (only you can pick; the default is"
+            f" downloaded if nobody picks within {SELECT_TIMEOUT}s)",
+            options,
+            users=sender_ids(event),
+            poll_user=event.from_user.id,
+            quoted=event.message,
+            timeout=SELECT_TIMEOUT,
+        )
+    except Exception:
+        await logger(Exception)
+        return None
+
+
+def _available_heights(result: dict) -> list[int]:
+    """The distinct video heights a yt-dlp result offers, tallest first"""
+    heights = {
+        fmt["height"]
+        for fmt in result.get("formats") or []
+        if fmt.get("height") and fmt.get("vcodec") not in (None, "none")
+    }
+    if not heights and result.get("height"):
+        heights = {result["height"]}
+    return sorted(heights, reverse=True)
 
 
 async def folder_upload(
@@ -140,6 +181,9 @@ async def youtube_reply(event: Event, args: str, client):
         #all - Send every entry of a playlist, or track of a Spotify
                playlist or album, not just the first 25
                (Spotify lists at most 100)
+        #select - Send buttons of every available video quality for only
+               the sender to pick from; if the sender doesn't pick one
+               within 120 seconds the default quality is sent
         (1080p), (480p), (360p), (270p), (240p), (144p) - Video quality (default 720p)
         [start-end] - At the start of the message, trim the video,
                       e.g. [00:30-01:15] or [30-75]
@@ -158,6 +202,7 @@ async def youtube_reply(event: Event, args: str, client):
         trimmed = False
         extractor = URLExtract()
         text = args or event.text
+        select_quality = bool(SELECT_RE.search(text))
         urls = extractor.find_urls(text)
         only_use_ytdl = "#yt-dlp-only" in event.text
         max_items = None if ALL_TRACKS_RE.search(event.text) else MAX_PLAYLIST_ITEMS
@@ -290,7 +335,9 @@ async def youtube_reply(event: Event, args: str, client):
                     tryAlt = listener.is_twitter = True
                 if tryAlt:
                     try:
-                        if await media_reply(event, listener, t_args):
+                        if await media_reply(
+                            event, listener, t_args, select_quality=select_quality
+                        ):
                             job.pop(0)
                             continue
                     except Exception:
@@ -374,6 +421,18 @@ async def youtube_reply(event: Event, args: str, client):
                     twi = True
                 elif result.get("extractor").casefold() == "tiktok":
                     is_tiktok = True
+                if select_quality and not (playlist or audio or image):
+                    # Buttons for every height on offer; no pick (or a
+                    # failed prompt) keeps the quality worked out above
+                    heights = _available_heights(result)
+                    if len(heights) > 1:
+                        options = {
+                            str(h): f"{h}p"
+                            + (" (default)" if str(h) == quality else "")
+                            for h in heights
+                        }
+                        if chosen := await _choose_quality(event, options):
+                            quality = chosen
                 await event.react("📥")
                 await ytdl.add_download(
                     f"ytdl/{event.chat.id}:{event.id}",
@@ -417,8 +476,14 @@ async def youtube_reply(event: Event, args: str, client):
         await event.react("❌")
 
 
-async def media_reply(event, listener, t_args=None) -> bool:
-    media_dl = MediaDLHelper(listener)
+async def media_reply(event, listener, t_args=None, select_quality=False) -> bool:
+    async def _quality_selector(options, default_key=None):
+        # #select: only the sender may pick; None leaves the default variant
+        return await _choose_quality(event, options)
+
+    media_dl = MediaDLHelper(
+        listener, quality_selector=_quality_selector if select_quality else None
+    )
     async with event.react("📥"):
         downloads = await media_dl.add_download(
             f"media_dl/{event.chat.id}:{event.id}",

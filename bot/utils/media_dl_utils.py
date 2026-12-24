@@ -60,7 +60,10 @@ class DownloadResult:
 class MediaHelper:
     """Handles download progress, cancellation, and trimming for Instagram & Pinterest."""
 
-    def __init__(self, listener: Listener):
+    def __init__(self, listener: Listener, quality_selector=None):
+        # Optional async ({key: label}, default_key) -> key | None, asked by
+        # downloaders with several video variants which one to download
+        self._quality_selector = quality_selector
         self._listener = listener
         self._gid = ""
         self._downloaded_bytes = 0
@@ -283,6 +286,7 @@ class MediaHelper:
                 quiet=True,
                 progress_callback=self._on_download_progress,
                 cookie_file=".cookies.txt",
+                quality_selector=self._quality_selector,
             )
         elif self._listener.is_reddit:
             return await download_reddit(

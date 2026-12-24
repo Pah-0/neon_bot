@@ -405,28 +405,87 @@ def _pick_best_audio_url(video: dict) -> str | None:
     return urls.get("MainUrl") or urls.get("BackupUrl")
 
 
-def _pick_best_video_addr(video: dict) -> tuple[dict | None, str | None]:
-    """
-    Pick the best available video variant.
+@dataclass
+class VideoQuality:
+    key: str
+    label: str
+    play_addr: dict | None
+    audio_url: str | None
+    is_default: bool = False
 
-    Returns (PlayAddr, audio_url). DASH variants carry no audio, so audio_url
-    is the separate track to mux in; it is None for muxed variants.
+
+def _video_qualities(video: dict) -> list[VideoQuality]:
+    """
+    Every downloadable variant of a video, best-looking first, with the
+    variant the default picker would choose flagged ``is_default``.
+    DASH variants are dropped when there is no audio track to mux in:
+    they would come out silent.
     """
     variants = video.get("bitrateInfo") or []
     audio_url = _pick_best_audio_url(video)
     if not audio_url:
-        # A DASH variant would come out silent
         variants = [v for v in variants if not _is_dash(v)]
     if not variants:
-        return None, None
+        return []
 
     def bitrate(v: dict) -> int:
         return v.get("Bitrate") or 0
 
     originals = [v for v in variants if "original" in (v.get("GearName") or "").lower()]
-    pool = originals or variants
-    best = max(pool, key=bitrate)
-    return best.get("PlayAddr"), audio_url if _is_dash(best) else None
+    default = max(originals or variants, key=bitrate)
+
+    qualities = []
+    for i, variant in enumerate(variants):
+        play_addr = variant.get("PlayAddr") or {}
+        width, height = play_addr.get("Width"), play_addr.get("Height")
+        # "720p" names the short side: a 720x1280 portrait variant is 720p
+        short_side = min(width, height) if width and height else height or width
+        parts = [variant.get("GearName") or "quality"]
+        if short_side:
+            parts.append(f"{short_side}p")
+        if width and height:
+            parts.append(f"{width}x{height}")
+        if codec := variant.get("CodecType") or variant.get("Format"):
+            parts.append(codec)
+        if variant.get("Bitrate"):
+            parts.append(f"{variant['Bitrate'] // 1000} kbps")
+        qualities.append(
+            VideoQuality(
+                key=str(i),
+                label=" · ".join(parts),
+                play_addr=play_addr,
+                audio_url=audio_url if _is_dash(variant) else None,
+                is_default=variant is default,
+            )
+        )
+    qualities.sort(
+        key=lambda q: (
+            min(q.play_addr.get("Width") or 0, q.play_addr.get("Height") or 0),
+            q.play_addr.get("Width") or 0,
+        ),
+        reverse=True,
+    )
+    return qualities
+
+
+def _pick_best_video_addr(
+    video: dict, selected_quality: str | None = None
+) -> tuple[dict | None, str | None]:
+    """
+    Pick a video variant: the ``selected_quality`` key from
+    _video_qualities() if given, else the default (originals preferred,
+    then highest bitrate).
+
+    Returns (PlayAddr, audio_url). DASH variants carry no audio, so audio_url
+    is the separate track to mux in; it is None for muxed variants.
+    """
+    qualities = _video_qualities(video)
+    if not qualities:
+        return None, None
+    chosen = next((q for q in qualities if q.key == selected_quality), None) or next(
+        q for q in qualities if q.is_default
+    )
+    return chosen.play_addr, chosen.audio_url
 
 
 def _direct_url(play_addr: dict) -> str | None:
@@ -436,7 +495,9 @@ def _direct_url(play_addr: dict) -> str | None:
     return (direct or urls or [None])[0]
 
 
-def _parse_tiktok_item(item: dict) -> list[DownloadResult]:
+def _parse_tiktok_item(
+    item: dict, selected_quality: str | None = None
+) -> list[DownloadResult]:
     caption = item.get("desc", "").strip()
 
     # Photo slides
@@ -462,7 +523,7 @@ def _parse_tiktok_item(item: dict) -> list[DownloadResult]:
     if not video:
         return []
 
-    play_addr, audio_url = _pick_best_video_addr(video)
+    play_addr, audio_url = _pick_best_video_addr(video, selected_quality)
 
     # Fallback: if no usable variant exists at all, use PlayAddrStruct
     if play_addr is None:
@@ -564,6 +625,9 @@ async def download_tiktok(
     quiet: bool = False,
     progress_callback: Optional[Callable[[int, int, str], Awaitable[None]]] = None,
     cookie_file: Optional[str] = None,
+    quality_selector: Optional[
+        Callable[[dict[str, str], str], Awaitable[str | None]]
+    ] = None,
 ) -> list[DownloadResult]:
     """
     Download media from a TikTok URL.
@@ -574,6 +638,9 @@ async def download_tiktok(
         quiet:             Suppress console output.
         progress_callback: Async callback (downloaded_bytes, total_bytes, file_path).
         cookie_file:       Path to a Netscape-format cookie file (bypasses geo-locks).
+        quality_selector:  Optional async callable ({key: label}, default_key)
+            -> key | None, asked which video variant to download when there
+            is more than one. None (or no selector) uses the default variant.
 
     Returns:
         List of DownloadResult objects.
@@ -613,7 +680,24 @@ async def download_tiktok(
             _log_.error(traceback.format_exc())
             raise RuntimeError(f"Failed to fetch page: {e}")
 
-        items = _parse_tiktok_item(item_struct)
+        selected_quality = None
+        video = item_struct.get("video") if isinstance(item_struct, dict) else None
+        if quality_selector and video and not item_struct.get("imagePost"):
+            qualities = _video_qualities(video)
+            if len(qualities) > 1:
+                options = {
+                    q.key: q.label + (" (default)" if q.is_default else "")
+                    for q in qualities
+                }
+                default_key = next(q.key for q in qualities if q.is_default)
+                try:
+                    selected_quality = await quality_selector(options, default_key)
+                except Exception:
+                    # Picking must never break the download: fall back
+                    _log_.error(traceback.format_exc())
+                    selected_quality = None
+
+        items = _parse_tiktok_item(item_struct, selected_quality)
         if not items:
             raise RuntimeError("No media found (private/deleted/geo-blocked)")
 
