@@ -6,7 +6,7 @@ from pathlib import Path
 from clean_links.clean import clean_url
 from urlextract import URLExtract
 
-from bot.config import bot
+from bot.config import bot, conf
 from bot.pkgs.insta_dl import is_valid_instagram_url
 from bot.pkgs.pinterest_dl import is_valid_pinterest_url
 from bot.pkgs.reddit_dl import (
@@ -25,6 +25,7 @@ from bot.pkgs.tiktok_dl import is_valid_tiktok_url, resolve_short_url
 from bot.pkgs.twitter_dl import is_valid_twitter_url
 from bot.utils.bot_utils import image_to_png, read_binary, sync_to_async
 from bot.utils.buttons import choose, sender_ids
+from bot.utils.db_utils import save2db2
 from bot.utils.events import Event
 from bot.utils.log_utils import group_logger, log, logger
 from bot.utils.media_dl_utils import Listener as MediaListener
@@ -32,6 +33,8 @@ from bot.utils.media_dl_utils import MediaHelper as MediaDLHelper
 from bot.utils.msg_utils import (
     chat_is_allowed,
     extract_bracketed_prefix,
+    user_is_admin,
+    user_is_privileged,
     wrap_lines_with_asterisks,
 )
 from bot.utils.os_utils import dir_exists, file_exists, s_remove, size_of
@@ -50,9 +53,21 @@ from bot.utils.ytdl_utils import (
 MAX_PLAYLIST_ITEMS = 25
 ALL_TRACKS_RE = re.compile(r"(?<!\S)#all(?!\S)", re.IGNORECASE)
 SELECT_RE = re.compile(r"(?<!\S)#select(?!\S)", re.IGNORECASE)
+NOSELECT_RE = re.compile(r"(?<!\S)#noselect(?!\S)", re.IGNORECASE)
 # How long #select buttons wait for the sender before the default quality
 # is downloaded anyway
 SELECT_TIMEOUT = 120
+
+
+def _select_enabled(text: str, media_dl_gc: bool = False) -> bool:
+    """
+    Whether to offer quality buttons for a message: #select asks for them,
+    the media_dl_gc group option (see quality_buttons below) makes them
+    the default in that group, and #noselect always opts the message out.
+    """
+    if NOSELECT_RE.search(text or ""):
+        return False
+    return bool(media_dl_gc or SELECT_RE.search(text or ""))
 
 
 async def _choose_quality(event: Event, options: dict[str, str]) -> str | None:
@@ -185,7 +200,11 @@ async def youtube_reply(event: Event, args: str, client):
                (Spotify lists at most 100)
         #select - Send buttons of every available video quality for only
                the sender to pick from; if the sender doesn't pick one
-               within 120 seconds the default quality is sent
+               within 120 seconds the default quality is sent. In groups
+               with quality_buttons on (see quality_buttons) the buttons
+               are the default for every message
+        #noselect - Don't send quality buttons for this message (overrides
+               both #select and media_dl_gc)
         (1080p), (480p), (360p), (270p), (240p), (144p) - Video quality (default 720p)
         [start-end] - At the start of the message, trim the video,
                       e.g. [00:30-01:15] or [30-75]
@@ -204,7 +223,9 @@ async def youtube_reply(event: Event, args: str, client):
         trimmed = False
         extractor = URLExtract()
         text = args or event.text
-        select_quality = bool(SELECT_RE.search(text))
+        select_quality = _select_enabled(
+            text, bot.group_dict.get(event.chat.id, {}).get("media_dl_gc", False)
+        )
         urls = extractor.find_urls(text)
         only_use_ytdl = "#yt-dlp-only" in event.text
         max_items = None if ALL_TRACKS_RE.search(event.text) else MAX_PLAYLIST_ITEMS
@@ -543,3 +564,55 @@ async def media_reply(event, listener, t_args=None, select_quality=False) -> boo
     await media_dl.clean_up()
     s_remove(media_dl.folder, folders=True)
     return True
+
+
+async def quality_buttons(event, args, client):
+    """
+    [Owner | Sudo | Admin] Turn quality buttons on or off by default for
+    every auto-download in this group (the media_dl_gc group option).
+    Group only, per group; download groups that help people grab media
+    usually want this on. When on, downloads start with the #select
+    buttons unless the sender opts that message out with #noselect.
+    With no argument, shows the current state.
+    Arguments:
+        on/enable | off/disable
+    """
+    if not event.chat.is_group:
+        return await event.react("🚫")
+    user = event.from_user.id
+    try:
+        group_info = await client.get_group_info(event.chat.jid)
+        if not user_is_privileged(user) and not user_is_admin(
+            user, group_info.Participants
+        ):
+            return await event.react("🚫")
+        word = (args or "").strip().casefold()
+        settings = bot.group_dict.setdefault(event.chat.id, {})
+        if not word:
+            state = "on" if settings.get("media_dl_gc") else "off"
+            return await event.reply(
+                f"*Quality buttons by default are {state} in this group.*\n"
+                f"Use `{conf.CMD_PREFIX}quality_buttons on|off` to change"
+                " it; senders can opt a message out with #noselect."
+            )
+        if word not in ("on", "enable", "off", "disable"):
+            return await event.reply(quality_buttons.__doc__)
+        enable = word in ("on", "enable")
+        if enable == bool(settings.get("media_dl_gc")):
+            return await event.reply(
+                f"*Quality buttons by default are already "
+                f"{'on' if enable else 'off'} in this group.*"
+            )
+        settings["media_dl_gc"] = enable
+        await save2db2(bot.group_dict, "groups")
+        return await event.reply(
+            f"*Quality buttons by default are now "
+            f"{'enabled' if enable else 'disabled'} in this group.*"
+        )
+    except Exception:
+        await logger(Exception)
+        await event.react("❌")
+
+
+bot.add_handler(quality_buttons, "quality_buttons")
+bot.add_handler(quality_buttons, "media_dl_gc")

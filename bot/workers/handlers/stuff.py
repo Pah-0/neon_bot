@@ -159,6 +159,7 @@ async def manage_cmds(event, args, client):
 {pre}enable - *[Owner | Sudo | Admin] Enable bot in a GC*
 {pre}disable - *[Owner | Sudo | Admin] Disable bot in a GC*
 {pre}ytdl_* - *[Owner | Sudo | Admin] Disables/Enables auto media download (anyone in PM)*
+{pre}quality_buttons - *[Owner | Sudo | Admin] Quality buttons by default on every auto-download in this group (on/off; #noselect opts a message out)*
 {pre}amr_* - *[Owner | Sudo | Admin] Disables/Enables Auto msg ranking*
 {pre}mt_alerts - *[Owner | Sudo | Admin] Announce members' group tag changes (on/off)*
 {pre}mt_set - *[Owner | Sudo | Admin | Self] Set the bot's group tag (-rm to remove it)*
