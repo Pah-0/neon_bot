@@ -309,6 +309,7 @@ class MediaHelper:
                 cookie_file=".cookies.txt",
                 progress_callback=self._on_download_progress,
                 quiet=True,
+                quality_selector=self._quality_selector,
             )
         else:
             return await download_pinterest(

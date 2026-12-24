@@ -444,12 +444,26 @@ async def extract_twitter(
         return parse_tweet_response(raw_data), tweet_id
 
 
+def _format_label(fmt: MediaFormat) -> str:
+    """Short label for one video variant, e.g. ``720p · 1280x720 · 1024 kbps``"""
+    parts = []
+    if fmt.width and fmt.height:
+        # "720p" names the short side, like media players do
+        parts.append(f"{min(fmt.width, fmt.height)}p")
+        parts.append(f"{fmt.width}x{fmt.height}")
+    if fmt.bitrate:
+        parts.append(f"{fmt.bitrate // 1000} kbps")
+    return " · ".join(parts) or "video"
+
+
 async def download_twitter(
     url: str,
     output_dir: str = ".",
     cookie_file: str | None = None,
     quiet: bool = False,
     progress_callback: Callable[[int, int, str], Awaitable[None]] | None = None,
+    quality_selector: Callable[[dict[str, str], str], Awaitable[str | None]]
+    | None = None,
 ) -> list[DownloadResult]:
     """
     Download all media from a Twitter/X tweet. Automatically remux vork-muxed videos.
@@ -460,6 +474,10 @@ async def download_twitter(
         cookie_file:  Path to Netscape-format cookie file.
         quiet:        Suppress console output.
         progress_callback: Async callback for download progress.
+        quality_selector: Optional async callable ({key: label}, default_key)
+            -> key | None, asked which variant of each video to download
+            when there is more than one. None (or no selector) uses the
+            default variant (highest bitrate).
 
     Returns:
         List of DownloadResult objects (one per media item).
@@ -481,8 +499,33 @@ async def download_twitter(
             else:  # video
                 if not media.formats:
                     continue
-                # Pick best quality (highest bitrate)
-                best = media.formats[0]
+                # Distinct variants, best (highest bitrate) first: the
+                # default when nobody picks one
+                seen_urls = set()
+                formats = []
+                for fmt in media.formats:
+                    if fmt.url not in seen_urls:
+                        seen_urls.add(fmt.url)
+                        formats.append(fmt)
+                best = formats[0]
+                if quality_selector and len(formats) > 1:
+                    options = {
+                        str(i): _format_label(fmt) + (" (default)" if i == 0 else "")
+                        for i, fmt in enumerate(formats)
+                    }
+                    selected = None
+                    try:
+                        selected = await quality_selector(options, "0")
+                    except Exception as e:
+                        # Picking must never break the download: fall back
+                        _log_.error(f"Quality selection failed, using default: {e}")
+                    if selected is not None:
+                        try:
+                            index = int(selected)
+                        except ValueError:
+                            index = -1
+                        if 0 <= index < len(formats):
+                            best = formats[index]
                 source_url = best.url
                 width = best.width
                 height = best.height
