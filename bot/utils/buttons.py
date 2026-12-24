@@ -44,11 +44,16 @@ def label(text: str) -> str:
 
 
 async def send_buttons(
-    chat, text: str, buttons: list[tuple[str, str]], footer: str | None = None
+    chat,
+    text: str,
+    buttons: list[tuple[str, str]],
+    footer: str | None = None,
+    quoted=None,
 ) -> list[str]:
     """
     Sends buttons ((id, label) pairs) under text, MAX_BUTTONS per message;
-    the ids of the messages sent
+    the ids of the messages sent. Every message quotes ``quoted`` (a
+    MessageEv) when one is given, like a reply.
     """
     sent = []
     for start in range(0, len(buttons), MAX_BUTTONS):
@@ -70,6 +75,10 @@ async def send_buttons(
         )
         if footer:
             interactive.footer.text = footer
+        if quoted is not None:
+            interactive.contextInfo.MergeFrom(
+                bot.client._make_quoted_message(quoted)
+            )
         response = await bot.client.send_message(
             chat, Message(interactiveMessage=interactive)
         )
@@ -130,8 +139,9 @@ async def choose(
     Lets someone pick one of options ({key: label}) with buttons and returns
     its key, or None on timeout; users holds the ids allowed to press (all if
     empty). The labels are listed in full above the buttons, which only fit
-    short ones. If the buttons can't be sent, a poll is used instead
-    (poll_user and quoted are for it). The buttons are deleted afterwards.
+    short ones. Both the buttons and the poll fallback (used when the
+    buttons can't be sent, with poll_user as its voter) quote ``quoted``
+    when one is given. The buttons are deleted afterwards.
     """
     keys = list(options)
     token = uuid.uuid4().hex[:10]
@@ -147,6 +157,7 @@ async def choose(
                 (f"choose:{token}:{i}", f"{i + 1}. {name}")
                 for i, name in enumerate(options.values())
             ],
+            quoted=quoted,
         )
     except Exception:
         await logger(Exception)

@@ -59,7 +59,9 @@ async def _choose_quality(event: Event, options: dict[str, str]) -> str | None:
     """
     Ask event's sender to pick one of options ({key: label}) with buttons;
     their key, or None on timeout/failure (callers then use the default).
-    Only the sender of the original message may press.
+    Only the sender of the original message may press. Both prompt forms
+    quote that message: the native buttons carry its ContextInfo, and
+    quoted is passed on for the poll fallback too.
     """
     if len(options) <= 1:
         return next(iter(options), None)
