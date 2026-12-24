@@ -31,7 +31,7 @@ WEB_HEADERS = {
         "image/avif,image/webp,image/apng,*/*;q=0.8"
     ),
     "Accept-Language": "en-US,en;q=0.9",
-    "Accept-Encoding": "gzip, deflate, br",
+    "Accept-Encoding": "gzip, deflate",
     "Cache-Control": "no-cache",
     "Pragma": "no-cache",
     "Upgrade-Insecure-Requests": "1",
@@ -266,7 +266,21 @@ async def _resolve_short_url(
     delay = base_delay
 
     for attempt in range(max_retries + 1):
-        resp = await client.get(short_url, follow_redirects=True)
+        # Don't follow redirects blindly: the resolved video page itself can
+        # bounce to /login or /in/about (geo block) for this IP, and following
+        # it loses the video URL. Stop at the first video/photo URL instead.
+        resp = await client.get(short_url, follow_redirects=False)
+        seen = 0
+        while resp.status_code in (301, 302, 303, 307, 308):
+            location = resp.headers.get("location")
+            if not location:
+                break
+            if FULL_TIKTOK_RE.search(location):
+                return location
+            if seen >= 5:
+                break
+            seen += 1
+            resp = await client.get(location, follow_redirects=False)
 
         # Detect rate limiting
         if resp.status_code == 429:
@@ -278,21 +292,22 @@ async def _resolve_short_url(
                 f"Rate limited after {max_retries} retries for {short_url}"
             )
 
-        # Raise for other client/server errors (4xx/5xx)
-        resp.raise_for_status()
-
-        # Parse the final URL, handling TikTok's login redirect
         final_url = str(resp.url)
         parsed = urlparse(final_url)
 
-        if parsed.path == "/login":
+        if parsed.path.strip("/") in ("login", "in/about"):
             params = parse_qs(parsed.query)
             redirect_target = params.get("redirect_url", [None])[0]
             if redirect_target:
                 return redirect_target
             raise RuntimeError("Geo-restricted content – cookies or VPN required")
 
-        return final_url
+        if resp.status_code == 200 and FULL_TIKTOK_RE.search(final_url):
+            return final_url
+
+        # Raise for other client/server errors (4xx/5xx)
+        resp.raise_for_status()
+        raise RuntimeError(f"Could not resolve short URL {short_url} (got {final_url})")
 
     # Should never reach here, but keep linter happy
     raise RateLimitError(f"Unexpected retry exit for {short_url}")
@@ -322,9 +337,12 @@ async def _fetch_tiktok_page(
             last_exc = e
             try:
                 await _solve_tiktok_challenge(client, body)
-                continue
-            except Exception:
+            except Exception as solve_exc:
                 _log_.error(traceback.format_exc())
+                raise RuntimeError(
+                    f"Failed to solve TikTok challenge: {solve_exc}"
+                ) from solve_exc
+            await asyncio.sleep(1)
         except Exception as e:
             last_exc = e
             await asyncio.sleep(1)
@@ -346,6 +364,27 @@ def _parse_universal_data(html: str) -> dict:
     default_scope = _traverse_json(data, "__DEFAULT_SCOPE__")
     if not default_scope:
         raise RuntimeError("__DEFAULT_SCOPE__ not found")
+    # TikTok now sometimes serves the video detail under this key instead of
+    # a top-level itemStruct (or withholds it entirely when geo-blocked).
+    video_detail = (
+        default_scope.get("webapp.video-detail")
+        if isinstance(default_scope, dict)
+        else None
+    )
+    if isinstance(video_detail, dict):
+        status_code = video_detail.get("statusCode")
+        status_msg = video_detail.get("statusMsg", "")
+        if status_code not in (None, 0):
+            raise RuntimeError(
+                f"TikTok refused the video ({status_code}: {status_msg})"
+            )
+        item_struct = (
+            video_detail.get("itemStruct")
+            or video_detail.get("item")
+            or _traverse_json(video_detail, "itemStruct")
+        )
+        if item_struct:
+            return item_struct
     item_struct = _traverse_json(default_scope, "itemStruct")
     if not item_struct:
         raise RuntimeError("itemStruct not found (video may be unavailable)")
