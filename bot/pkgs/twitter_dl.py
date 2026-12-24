@@ -462,8 +462,9 @@ async def download_twitter(
     cookie_file: str | None = None,
     quiet: bool = False,
     progress_callback: Callable[[int, int, str], Awaitable[None]] | None = None,
-    quality_selector: Callable[[dict[str, str], str], Awaitable[str | None]]
-    | None = None,
+    quality_selector: (
+        Callable[[dict[str, str], str], Awaitable[str | None]] | None
+    ) = None,
 ) -> list[DownloadResult]:
     """
     Download all media from a Twitter/X tweet. Automatically remux vork-muxed videos.
