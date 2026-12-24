@@ -116,9 +116,11 @@ async def afk_helper(event, args, client):
             # a LID on s.whatsapp.net makes WhatsApp reject the send.
             user_jid = jid.build_jid(
                 lid_user,
-                "lid"
-                if afk_dict.get("is_link") or afk_dict.get("lid")
-                else "s.whatsapp.net",
+                (
+                    "lid"
+                    if afk_dict.get("is_link") or afk_dict.get("lid")
+                    else "s.whatsapp.net"
+                ),
             )
             alt_user = (
                 user_jid.User
