@@ -139,7 +139,7 @@ async def manage_cmds(event, args, client):
 {pre}gunban - *[Owner | Sudo | Admin] Lift a group ban (-c a community ban)*
 {pre}add - *[Owner | Sudo | Admin] Add people to the group by number, or -c to the community (sends an invite to join if their privacy blocks it)*
 {pre}communitylog - *[Owner | Sudo | Community admin] Log here who joins, leaves or is removed from this community and its groups (on/off)*
-{pre}mute - *[Owner | Sudo | Admin] Auto-delete messages from users, a role's members (-role) or everyone outside a role (-except)*
+{pre}mute - *[Owner | Sudo | Admin] Auto-delete messages from users, a role's members (-role) or everyone outside a role (-except), optionally for a duration (-d 2h)*
 
 *Warnings & filters:*
 {pre}warn - *[Owner | Sudo | Admin] Warn members (reply: the message is the reason); removed at the warn limit*

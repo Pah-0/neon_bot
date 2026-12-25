@@ -180,6 +180,58 @@ def prune_expired_bans(
     return True
 
 
+MUTE_UNTIL_KEYS = {
+    "muted": "mute_until",
+    "muted_roles": "muted_roles_until",
+    "mute_except_roles": "mute_except_roles_until",
+}
+
+
+def mute_expiries(chat_id: str, key: str = "muted") -> dict:
+    """Muted id/role -> expiry timestamp, for a key's timed mutes"""
+    return bot.group_dict.setdefault(chat_id, {}).setdefault(MUTE_UNTIL_KEYS[key], {})
+
+
+def live_mutes(chat_id: str, key: str = "muted", now: float | None = None) -> set:
+    """Everyone muted under key whose timed mute (if any) hasn't expired"""
+    group = bot.group_dict.get(chat_id, {})
+    expiries = group.get(MUTE_UNTIL_KEYS[key]) or {}
+    now = time.time() if now is None else now
+    return {
+        user
+        for user in (group.get(key) or ())
+        if not ban_is_expired(expiries, user, now)
+    }
+
+
+def prune_expired_mutes(
+    chat_id: str, key: str = "muted", now: float | None = None
+) -> bool:
+    """Drops a key's expired (and orphaned) timed mutes"""
+    group = bot.group_dict.get(chat_id)
+    if not isinstance(group, dict):
+        return False
+    until_key = MUTE_UNTIL_KEYS[key]
+    muted, expiries = group.get(key), group.get(until_key)
+    if not expiries:
+        return False
+    now = time.time() if now is None else now
+    expired = {
+        user
+        for user in expiries
+        if user not in (muted or ()) or ban_is_expired(expiries, user, now)
+    }
+    if not expired:
+        return False
+    if isinstance(muted, set):
+        muted.difference_update(expired)
+    elif muted is not None:
+        group[key] = set(muted) - expired
+    for user in expired:
+        expiries.pop(user, None)
+    return True
+
+
 async def banned_for(group_jid) -> set:
     """Everyone currently banned from a group: its own bans and its community's"""
     changed = prune_expired_bans(group_jid.User)

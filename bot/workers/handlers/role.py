@@ -113,6 +113,12 @@ def update_mutes(chat_id: str, old: str, new: str | None = None):
             names.discard(old)
             if new:
                 names.add(new)
+        expiries = gc_dict.get(f"{key}_until") or {}
+        if old in expiries:
+            if new:
+                expiries[new] = expiries.pop(old)
+            else:
+                expiries.pop(old, None)
 
 
 def is_creator(role: dict, event) -> bool:

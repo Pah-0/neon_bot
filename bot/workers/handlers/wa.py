@@ -74,6 +74,7 @@ from bot.utils.group_utils import (
     keep_out_banned,
     log_member_changes,
     member_label_keys,
+    prune_expired_mutes,
     start_captchas,
     uncount_messages,
 )
@@ -4252,7 +4253,18 @@ async def auto_del_msg(event: Event, _, client):
         return
     chat_id = event.chat.id
     group_info: dict = bot.group_dict.setdefault(chat_id, {})
-    muted: set = group_info.setdefault("muted", set())
+    # Timed mutes stop counting (and are dropped) once their expiry passes
+    pruned = (
+        prune_expired_mutes(chat_id)
+        or prune_expired_mutes(chat_id, "muted_roles")
+        or prune_expired_mutes(chat_id, "mute_except_roles")
+    )
+    if pruned:
+        try:
+            await save2db2(bot.group_dict, "groups")
+        except Exception:
+            await logger(Exception)
+    muted: set = group_info.get("muted") or set()
     if user in muted or await muted_by_role(event, group_info, client):
         try:
             await event.delete()

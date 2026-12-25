@@ -12,10 +12,11 @@ from bot.others.exceptions import ArgumentParserError
 from bot.utils.bot_utils import list_to_str, set_name, split_text
 from bot.utils.db_utils import save2db2
 from bot.utils.events import Event
-from bot.utils.group_utils import uncount_messages
+from bot.utils.group_utils import mute_expiries, prune_expired_mutes, uncount_messages
 from bot.utils.log_utils import logger
 from bot.utils.msg_store import get_messages
 from bot.utils.msg_utils import (
+    as_expiry,
     chat_is_allowed,
     event_handler,
     format_duration,
@@ -1591,6 +1592,10 @@ async def auto_del_as_mute(event: Event, args: str, client):
         -role <role_name> - Mute every member of a role; with -rm, unmute it
         -except <role_name> - Mute everyone who isn't in the role; with -rm, stop.
             With more than one such role, members of any of them can talk.
+        -d duration - Mute only for that long instead of forever, like 30m,
+            2h, 7d or 1d12h (direct and role mutes). Muting someone already
+            muted with -d changes the timer; without -d it makes the mute
+            permanent again
         -c - Clear the muted list and all role mutes
     With -a or -rm you can reply to the member's message instead of passing ids.
     Owner, sudoers and group admins cannot be muted, by name or through a role.
@@ -1608,17 +1613,33 @@ async def auto_del_as_mute(event: Event, args: str, client):
         return await event.react("🚫")
     if not args:
         return await list_muted(event, args, client)
-    arg, args = get_args(
-        ["-a", "store_true"],
-        ["-rm", "store_true"],
-        ["-c", "store_true"],
-        "-role",
-        "-except",
-        to_parse=args,
-        get_unknown=True,
-    )
+    try:
+        arg, args = get_args(
+            ["-a", "store_true"],
+            ["-rm", "store_true"],
+            ["-c", "store_true"],
+            "-role",
+            "-except",
+            "-d",
+            to_parse=args,
+            get_unknown=True,
+        )
+    except ArgumentParserError:
+        return await event.reply(getdoc(auto_del_as_mute))
+    seconds = until = None
+    if arg.d is not None:
+        if arg.rm or arg.c:
+            return await event.reply(
+                "*-d only applies when muting someone, not with -rm or -c.*"
+            )
+        if not (seconds := parse_duration(arg.d)):
+            return await event.reply(
+                f"*{arg.d} isn't a duration*: use e.g. 30m, 2h, 7d or "
+                "1d12h with -d, or leave it off to mute forever.*"
+            )
+        until = time.time() + seconds
     if arg.role or getattr(arg, "except"):
-        return await mute_role(event, arg, group_info)
+        return await mute_role(event, arg, group_info, until, seconds)
     if arg.a:
         if not user_is_admin(bot.client.me.JID.User, group_info.Participants):
             return await event.reply("*I need to be admin for that to work*")
@@ -1642,6 +1663,8 @@ async def auto_del_as_mute(event: Event, args: str, client):
         chat_id = event.chat.id
         gc_dict: dict = bot.group_dict.setdefault(chat_id, {})
         muted: set = gc_dict.setdefault("muted", set())
+        expiries = mute_expiries(chat_id)
+        pruned = prune_expired_mutes(chat_id)
         modified = []
 
         async def process(args: str):
@@ -1661,31 +1684,51 @@ async def auto_del_as_mute(event: Event, args: str, client):
                 mu_id, group_info.Participants
             ):
                 return await event.reply("*Why?*")
+            was_muted = mu_id in muted
             if arg.a:
-                if mu_id in muted:
+                if was_muted and until is None and mu_id not in expiries:
                     return await event.reply(
                         f"@{mu_id} *is already muted.*",
                         mentions_are_lids=True,
                     )
                 muted.add(mu_id)
+                if until:
+                    expiries[mu_id] = until
+                else:
+                    # Forever: a leftover timer must not unmute them early
+                    expiries.pop(mu_id, None)
             elif arg.rm:
-                if mu_id not in muted:
+                if not was_muted:
                     return await event.reply(
                         f"@{mu_id} *is not muted.*",
                         mentions_are_lids=True,
                     )
                 muted.remove(mu_id)
+                expiries.pop(mu_id, None)
 
+            span = ""
+            if arg.a and until:
+                when = datetime.datetime.fromtimestamp(until).strftime("%Y-%m-%d %H:%M")
+                span = f" for {format_duration(seconds)} (until {when})"
             modified.append(0)
-            await event.reply(
-                f"@{mu_id} *has been successfully {'added to' if arg.a else 'removed from'} the mute list.*",
-                mentions_are_lids=True,
-            )
+            if arg.a and was_muted:
+                await event.reply(
+                    f"@{mu_id} *'s mute has been updated{span}.*",
+                    mentions_are_lids=True,
+                )
+            else:
+                await event.reply(
+                    f"@{mu_id} *has been successfully {'added to' if arg.a else 'removed from'} the mute list{span}.*",
+                    mentions_are_lids=True,
+                )
 
         if arg.c:
             muted.clear()
+            expiries.clear()
             gc_dict.pop("muted_roles", None)
+            gc_dict.pop("muted_roles_until", None)
             gc_dict.pop("mute_except_roles", None)
+            gc_dict.pop("mute_except_roles_until", None)
             await save2db2(bot.group_dict, "groups")
             return await event.reply("*Cleared the muted list and role mutes*")
         for user in args.split() or [event.reply_to_message.from_user.id]:
@@ -1694,14 +1737,14 @@ async def auto_del_as_mute(event: Event, args: str, client):
                 await process(user)
             except Exception:
                 await event.reply(f"Could not handle user with id: {user}")
-        if modified:
+        if modified or pruned:
             await save2db2(bot.group_dict, "groups")
     except Exception:
         await logger(Exception)
         await event.react("❌")
 
 
-async def mute_role(event: Event, arg, group_info):
+async def mute_role(event: Event, arg, group_info, until=None, seconds=None):
     """Mutes or unmutes a role's members (-role), or everyone outside a role (-except)"""
     try:
         except_role = getattr(arg, "except")
@@ -1711,6 +1754,8 @@ async def mute_role(event: Event, arg, group_info):
         key = "muted_roles" if arg.role else "mute_except_roles"
         gc_dict: dict = bot.group_dict.setdefault(event.chat.id, {})
         names: set = gc_dict.setdefault(key, set())
+        expiries = mute_expiries(event.chat.id, key)
+        pruned = prune_expired_mutes(event.chat.id, key)
         who = (
             f"members of role *{name}*"
             if arg.role
@@ -1718,18 +1763,29 @@ async def mute_role(event: Event, arg, group_info):
         )
         if arg.rm:
             if name not in names:
+                if pruned:
+                    await save2db2(bot.group_dict, "groups")
                 return await event.reply(f"*Messages from {who} aren't being deleted.*")
             names.discard(name)
+            expiries.pop(name, None)
             await save2db2(bot.group_dict, "groups")
             return await event.reply(f"*Messages from {who} are no longer deleted.*")
         if name not in gc_dict.get("roles", {}):
             return await event.reply(f"*Role with name: {name} doesn't exist!*")
         if not user_is_admin(bot.client.me.JID.User, group_info.Participants):
             return await event.reply("*I need to be admin for that to work*")
-        if name in names:
+        if name in names and until is None and name not in expiries:
             return await event.reply(f"*Messages from {who} are already deleted.*")
         names.add(name)
+        if until:
+            expiries[name] = until
+        else:
+            expiries.pop(name, None)
         await save2db2(bot.group_dict, "groups")
+        span = ""
+        if until:
+            when = datetime.datetime.fromtimestamp(until).strftime("%Y-%m-%d %H:%M")
+            span = f" for {format_duration(seconds)} (until {when})"
         others = len(names) - 1
         also = (
             f"\n_Members of {others} other exempt role(s) can still talk._"
@@ -1737,7 +1793,7 @@ async def mute_role(event: Event, arg, group_info):
             else ""
         )
         await event.reply(
-            f"*Messages from {who} will be deleted.*\n"
+            f"*Messages from {who} will be deleted{span}.*\n"
             f"_Admins, owner and sudoers are never muted._{also}"
         )
     except Exception:
@@ -1749,21 +1805,43 @@ async def list_muted(event: Event, args: str | None, client):
     try:
         chat_id = event.chat.id
         group_info: dict = bot.group_dict.setdefault(chat_id, {})
-        muted: set = group_info.setdefault("muted", set())
+        pruned = (
+            prune_expired_mutes(chat_id)
+            or prune_expired_mutes(chat_id, "muted_roles")
+            or prune_expired_mutes(chat_id, "mute_except_roles")
+        )
+        if pruned:
+            try:
+                await save2db2(bot.group_dict, "groups")
+            except Exception:
+                await logger(Exception)
+        muted: set = group_info.get("muted") or set()
+
+        def span(until) -> str:
+            exp = as_expiry(until)
+            if exp is None or exp <= time.time():
+                return ""
+            return f" (expires in {format_duration(int(exp - time.time()))})"
+
+        expiries = group_info.get("mute_until") or {}
         msg = ""
         for user in muted:
             info = await get_user_info(user, "lid")
             name = info.FullName or info.PushName
-            msg += f"\n- {name}"
+            msg += f"\n- {name}{span(expiries.get(user))}"
         if not msg:
             resp = "*No members were muted.*"
         else:
             resp = f"*List of muted members:*{msg}"
         if muted_roles := group_info.get("muted_roles"):
-            resp += "\n\n*Muted roles:*" + "".join(f"\n- {r}" for r in muted_roles)
+            role_expiries = group_info.get("muted_roles_until") or {}
+            resp += "\n\n*Muted roles:*" + "".join(
+                f"\n- {r}{span(role_expiries.get(r))}" for r in muted_roles
+            )
         if except_roles := group_info.get("mute_except_roles"):
+            role_expiries = group_info.get("mute_except_roles_until") or {}
             resp += "\n\n*Everyone is muted except members of:*" + "".join(
-                f"\n- {r}" for r in except_roles
+                f"\n- {r}{span(role_expiries.get(r))}" for r in except_roles
             )
 
         for text in split_text(resp):
