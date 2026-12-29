@@ -6,7 +6,7 @@ import uuid
 from os import listdir
 from os import path as ospath
 from re import search as re_search
-from urllib.parse import quote_plus
+from urllib.parse import quote_plus, urlparse
 
 from yt_dlp import DownloadError, YoutubeDL, extractor
 from yt_dlp.utils import download_range_func
@@ -31,10 +31,27 @@ from .os_utils import enshell, s_remove
 # https://github.com/anasty17/mirror-leech-telegram-bot/blob/master/bot/helper/mirror_leech_utils/download_utils/yt_dlp_download.py
 
 
+# Domains yt-dlp reaches only through its generic extractor. That extractor
+# is suitable for every URL, so generic pages are ignored below (the bot
+# would otherwise try to download every link anyone posts); pages on these
+# domains embed a single media file: posts on Facebook, and songs on
+# ForeverSongs (an mp3 in og:audio/<audio>, which the generic extractor
+# picks up).
+GENERIC_DOMAINS = ("facebook.com", "foreversongs.com")
+
+
+def _is_generic_domain(url):
+    hostname = urlparse(url if "://" in url else f"//{url}").hostname or ""
+    return any(
+        hostname == domain or hostname.endswith(f".{domain}")
+        for domain in GENERIC_DOMAINS
+    )
+
+
 def is_supported(url):
     extractors = extractor.gen_extractors()
     for e in extractors:
-        if e.suitable(url) and (e.IE_NAME != "generic" or "facebook.com" in url):
+        if e.suitable(url) and (e.IE_NAME != "generic" or _is_generic_domain(url)):
             return True
     return False
 

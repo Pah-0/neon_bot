@@ -108,6 +108,16 @@ def _available_heights(result: dict) -> list[int]:
     return sorted(heights, reverse=True)
 
 
+def _is_audio_only(result: dict) -> bool:
+    """Whether a yt-dlp result has audio but no video in any of its formats"""
+    formats = result.get("formats") or []
+    if formats:
+        has_audio = any(fmt.get("acodec") not in (None, "none") for fmt in formats)
+        has_video = any(fmt.get("vcodec") not in (None, "none") for fmt in formats)
+        return has_audio and not has_video
+    return result.get("acodec") not in (None, "none") and result.get("vcodec") == "none"
+
+
 async def folder_upload(
     folder: str, event: Event, audio: bool, image: bool, listener: DummyListener
 ):
@@ -175,7 +185,8 @@ async def youtube_reply(event: Event, args: str, client):
     Auto downloader (not a command). Only runs in chats where ytdl is enabled
     (see ytdl_enable); ignores edited messages.
     Downloads and uploads media from supported links in a message: any site
-    supported by yt-dlp (generic pages only for facebook.com), plus Instagram,
+    supported by yt-dlp (generic pages only for facebook.com and
+    foreversongs.com), plus Instagram,
     Pinterest, Reddit, Snapchat, TikTok and Twitter/X, which use dedicated
     downloaders first and fall back to yt-dlp. Snapchat takes Spotlight,
     public story, story snap and highlight links (the first 30 snaps of a
@@ -186,7 +197,9 @@ async def youtube_reply(event: Event, args: str, client):
     Reddit cookies in .cookies.txt (where Reddit blocks the server, only a
     login gets through); if that fails, the bot asks for the full link.
     YouTube Music links are sent as mp3, YouTube posts as images, playlists
-    (their first 25 entries; #all for all) as a folder upload.
+    (their first 25 entries; #all for all) as a folder upload. Links whose
+    media is audio only (e.g. ForeverSongs songs) are sent as mp3 audio
+    too, instead of being converted to a video with no video stream.
     Files over 100MB are sent as documents.
     Spotify track links are looked up on YouTube Music and sent as mp3;
     playlist and album links send their first 25 tracks that way (#all for up
@@ -427,6 +440,21 @@ async def youtube_reply(event: Event, args: str, client):
                             f"Sending the first {max_items} entries. Add #all to"
                             " the message for all of them."
                         )
+                if not (playlist or audio or image) and _is_audio_only(result):
+                    # Audio with no video anywhere (e.g. a ForeverSongs
+                    # song, reached through the generic extractor): send
+                    # it as mp3 audio like a YouTube Music link, instead
+                    # of converting it to a video with no video stream.
+                    audio = True
+                    quality = ""
+                    _format = _alt_format = "ba/b-mp3{0}/b"
+                    ytdl.opts.setdefault("postprocessors", []).append(
+                        {
+                            "key": "FFmpegExtractAudio",
+                            "preferredcodec": "mp3",
+                        }
+                    )
+                    ytdl._ext = ".mp3"
                 if not (trimmed or playlist) and t_args:
                     trimmed = True
                     if not is_valid_trim_args(t_args, total_dur=result.get("duration")):
